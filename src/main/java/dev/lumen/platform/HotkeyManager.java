@@ -325,12 +325,26 @@ public final class HotkeyManager {
 
     private static void dispatchPress(int id) {
         HotkeySpec pressed = id == BACKUP_ID ? activeBackup : activePrimary;
-        System.out.println("[hotkey] pressed " + (pressed == null ? "unknown" : pressed.label()));
+        System.out.println("[hotkey] pressed id=" + id + " (" + (pressed == null ? "unknown" : pressed.label()) + ")");
         Runnable callback = hotkeyCallback;
+        if (callback == null) {
+            System.err.println("[hotkey] no callback registered!");
+            return;
+        }
         try {
-            javafx.application.Platform.runLater(callback);
+            javafx.application.Platform.runLater(() -> {
+                try {
+                    System.out.println("[hotkey] executing callback");
+                    callback.run();
+                    System.out.println("[hotkey] callback completed");
+                } catch (Throwable t) {
+                    System.err.println("[hotkey] callback threw: " + t);
+                    t.printStackTrace();
+                }
+            });
         } catch (IllegalStateException e) {
             // Toolkit not up yet (or shutting down): still honour the press.
+            System.out.println("[hotkey] JavaFX not ready, running callback directly");
             runCallbackSafely(callback);
         }
     }
@@ -397,14 +411,19 @@ public final class HotkeyManager {
                 continue;
             }
             if (primary == null) {
+                System.out.println("[hotkey] trying to register primary: " + candidate.label() + " (mods=" + candidate.mods() + ", vk=" + candidate.vk() + ")");
                 if (user32.RegisterHotKey(null, PRIMARY_ID, candidate.mods(), candidate.vk())) {
                     primary = candidate;
+                    System.out.println("[hotkey] primary registered: " + candidate.label());
                 } else {
-                    firstError = Native.getLastError();
+                    int err = Native.getLastError();
+                    firstError = err;
+                    System.err.println("[hotkey] primary registration failed for " + candidate.label() + " error=" + err);
                 }
             } else if (backup == null
                     && user32.RegisterHotKey(null, BACKUP_ID, candidate.mods(), candidate.vk())) {
                 backup = candidate;
+                System.out.println("[hotkey] backup registered: " + candidate.label());
             }
         }
 
