@@ -4,6 +4,8 @@ import dev.lumen.config.Config;
 import dev.lumen.core.IndexStore;
 import dev.lumen.core.UsageStore;
 import dev.lumen.platform.HotkeyManager;
+import dev.lumen.platform.HotkeySpec;
+import dev.lumen.platform.TrayManager;
 import dev.lumen.platform.WindowFocus;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -70,6 +72,10 @@ public final class SettingsWindow {
         // ---- Commands section ----
         TitledPane commandsPane = buildCommandsSection();
         root.getChildren().add(commandsPane);
+
+        // ---- Terminal section ----
+        TitledPane terminalPane = buildTerminalSection();
+        root.getChildren().add(terminalPane);
 
         // ---- Appearance section ----
         TitledPane appearancePane = buildAppearanceSection();
@@ -226,6 +232,19 @@ public final class SettingsWindow {
         return new TitledPane("Commands", vbox);
     }
 
+    private TitledPane buildTerminalSection() {
+        VBox vbox = new VBox(8);
+        vbox.setPadding(new Insets(8, 0, 0, 0));
+
+        Label infoLabel = new Label("Detected terminals: Windows Terminal, cmd, PowerShell, Git Bash, WSL. Type 'term' or 'wt' to see all.");
+        infoLabel.setStyle("-fx-text-fill: #666; -fx-font-size: 11px;");
+        infoLabel.setWrapText(true);
+
+        vbox.getChildren().add(infoLabel);
+
+        return new TitledPane("Terminal", vbox);
+    }
+
     private TitledPane buildAppearanceSection() {
         VBox vbox = new VBox(8);
         vbox.setPadding(new Insets(8, 0, 0, 0));
@@ -255,7 +274,7 @@ public final class SettingsWindow {
 
         // Reinstall the hotkey with the new combination
         HotkeyManager.uninstall();
-        boolean ok = HotkeyManager.install(newSpec, () -> {
+        HotkeyManager.install(newSpec, () -> {
             // Hotkey pressed - show the overlay
             if (stage != null && stage.isShowing()) {
                 stage.hide();
@@ -276,17 +295,6 @@ public final class SettingsWindow {
                     }, label2 -> {});
                     field.setText("ALT+SPACE");
                 });
-
-        if (!ok) {
-            // Something went wrong - restore and re-install
-            config.hotkey = "ALT+SPACE";
-            field.setText("ALT+SPACE");
-            HotkeyManager.install("ALT+SPACE", () -> {
-                if (stage != null && stage.isShowing()) {
-                    stage.hide();
-                }
-            }, label -> {});
-        }
     }
 
     private void applyChanges() {

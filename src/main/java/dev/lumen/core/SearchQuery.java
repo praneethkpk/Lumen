@@ -114,7 +114,8 @@ public record SearchQuery(
             case "folder", "folders", "dir", "dirs", "directory", "directories" -> ItemKind.FOLDER;
             case "window", "windows", "win" -> ItemKind.WINDOW;
             case "clipboard", "clip", "copy" -> ItemKind.CLIPBOARD;
-            case "command", "cmd", "run", "action", "actions" -> ItemKind.COMMAND;
+            case "command", "run", "action", "actions" -> ItemKind.COMMAND;
+            case "terminal", "term", "shell", "wt", "cmd", "powershell", "ps", "bash", "wsl" -> ItemKind.TERMINAL;
             default -> null;
         };
     }

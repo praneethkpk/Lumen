@@ -17,6 +17,7 @@ import dev.lumen.providers.CommandProvider;
 import dev.lumen.providers.EverythingProvider;
 import dev.lumen.providers.IndexProvider;
 import dev.lumen.providers.Provider;
+import dev.lumen.providers.TerminalProvider;
 import dev.lumen.providers.WebSearchProvider;
 import dev.lumen.providers.WindowProvider;
 import dev.lumen.ui.Overlay;
@@ -69,6 +70,7 @@ public final class LumenApp extends Application {
         providers.add(new WindowProvider());
         providers.add(new ClipboardProvider(config));
         providers.add(new CommandProvider(config));
+        providers.add(new TerminalProvider(config));
         if (EverythingProvider.isAvailable()) {
             providers.add(new EverythingProvider(config, usage));
         }

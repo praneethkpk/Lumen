@@ -46,6 +46,30 @@ class ResultActionsTest {
             called = "copy";
             argument = text;
         }
+
+        @Override
+        public void paste(String text) {
+            called = "paste";
+            argument = text;
+        }
+
+        @Override
+        public void runCommand(String commandName) {
+            called = "runCommand";
+            argument = commandName;
+        }
+
+        @Override
+        public void runCustomCommand(String commandName, String commandLine) {
+            called = "runCustomCommand";
+            argument = commandName + " :: " + commandLine;
+        }
+
+        @Override
+        public void openTerminal(String terminalId) {
+            called = "openTerminal";
+            argument = terminalId;
+        }
     }
 
     private static IndexItem of(ItemKind kind) {

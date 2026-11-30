@@ -15,5 +15,7 @@ public enum ItemKind {
     /** Clipboard history entry; Enter pastes the content. */
     CLIPBOARD,
     /** A quick action command (lock, sleep, restart, etc.); Enter executes it. */
-    COMMAND
+    COMMAND,
+    /** A terminal launcher; Enter opens the terminal. */
+    TERMINAL
 }

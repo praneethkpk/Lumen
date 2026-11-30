@@ -328,9 +328,10 @@ public final class CommandProvider implements Provider {
 
     private static void runAdmin(String... args) {
         try {
+            String[] rest = args.length > 1 ? java.util.Arrays.copyOfRange(args, 1, args.length) : new String[0];
             ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-Command",
                     "Start-Process -FilePath '" + args[0] + "' -ArgumentList '" +
-                            String.join(" ", java.util.Arrays.copyOfRange(args, 1)).replace("'", "''") +
+                            String.join(" ", rest).replace("'", "''") +
                             "' -Verb RunAs");
             pb.start();
         } catch (Exception e) {

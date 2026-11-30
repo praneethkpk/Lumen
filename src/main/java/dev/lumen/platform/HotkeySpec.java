@@ -14,7 +14,7 @@ import java.util.Locale;
  * @param mods bitmask of {@code MOD_ALT}, {@code MOD_CONTROL}, {@code MOD_SHIFT}, {@code MOD_WIN}
  * @param vk   Windows virtual key code
  */
-record HotkeySpec(int mods, int vk) {
+public record HotkeySpec(int mods, int vk) {
 
     private static final int MOD_ALT = 0x0001;
     private static final int MOD_CONTROL = 0x0002;
@@ -28,7 +28,7 @@ record HotkeySpec(int mods, int vk) {
      * and an unrecognised key name would otherwise fall through to Space and register
      * Alt+Space while the config says something else — a wrong hotkey that looks successful.
      */
-    static boolean isValid(String raw) {
+    public static boolean isValid(String raw) {
         if (raw == null || raw.isBlank()) {
             return false;
         }

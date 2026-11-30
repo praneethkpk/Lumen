@@ -396,6 +396,10 @@ public final class Overlay {
                 hide();
                 launcher.runCommand(item.title());
             }
+            case TERMINAL -> {
+                hide();
+                launcher.openTerminal(item.title());
+            }
         }
     }
 

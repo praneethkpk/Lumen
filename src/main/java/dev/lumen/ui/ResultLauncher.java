@@ -10,6 +10,9 @@ import javafx.util.Duration;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -245,7 +248,7 @@ final class ResultLauncher implements ResultActions.Target {
     }
 
     /** Runs a custom user-defined command. */
-    void runCustomCommand(String commandName, String commandLine) {
+    public void runCustomCommand(String commandName, String commandLine) {
         hide.run();
         afterRelease(() -> {
             try {
@@ -287,5 +290,57 @@ final class ResultLauncher implements ResultActions.Target {
             parts.add(current.toString());
         }
         return parts;
+    }
+
+    /** Opens a terminal by ID. */
+    public void openTerminal(String terminalId) {
+        hide.run();
+        afterRelease(() -> {
+            try {
+                // Delegate to TerminalProvider's launcher
+                // For now, use a simple map - could be enhanced to use TerminalProvider directly
+                return launchTerminal(terminalId);
+            } catch (Exception e) {
+                System.err.println("[terminal] failed to open " + terminalId + ": " + e.getMessage());
+                return false;
+            }
+        }, "Could not open terminal: " + terminalId);
+    }
+
+    private boolean launchTerminal(String terminalId) {
+        try {
+            return switch (terminalId) {
+                case "wt" -> {
+                    new ProcessBuilder("wt.exe").start();
+                    yield true;
+                }
+                case "cmd" -> {
+                    new ProcessBuilder("cmd.exe").start();
+                    yield true;
+                }
+                case "powershell" -> {
+                    new ProcessBuilder("powershell.exe").start();
+                    yield true;
+                }
+                case "pwsh" -> {
+                    new ProcessBuilder("pwsh.exe").start();
+                    yield true;
+                }
+                case "gitbash" -> {
+                    String programFiles = System.getenv("ProgramFiles");
+                    String bashPath = programFiles != null ? programFiles + "\\Git\\bin\\bash.exe" : "bash.exe";
+                    new ProcessBuilder(bashPath, "--login", "-i").start();
+                    yield true;
+                }
+                case "wsl" -> {
+                    new ProcessBuilder("wsl.exe").start();
+                    yield true;
+                }
+                default -> false;
+            };
+        } catch (Exception e) {
+            System.err.println("[terminal] failed to launch " + terminalId + ": " + e.getMessage());
+            return false;
+        }
     }
 }

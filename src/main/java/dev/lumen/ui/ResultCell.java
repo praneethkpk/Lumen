@@ -134,6 +134,7 @@ public final class ResultCell extends ListCell<Hit> {
             case WINDOW -> "▣";
             case CLIPBOARD -> "⎘";
             case COMMAND -> "⚡";
+            case TERMINAL -> "⌘";
         };
     }
 
@@ -145,6 +146,7 @@ public final class ResultCell extends ListCell<Hit> {
             case WINDOW -> "switch";
             case CLIPBOARD -> "paste";
             case COMMAND -> "run";
+            case TERMINAL -> "open";
         };
     }
 }

@@ -29,6 +29,7 @@
     --kind-web: #5adcbe;
     --kind-clipboard: #f4b45a;
     --kind-command: #6edc96;
+    --kind-terminal: #64c8ff;
 
     /* ===== TYPOGRAPHY ===== */
     --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
@@ -306,6 +307,14 @@
 
 .badge-command .badge-glyph {
     -fx-text-fill: var(--kind-command);
+}
+
+.badge-terminal {
+    -fx-background-color: rgba(100, 200, 255, 0.12);
+}
+
+.badge-terminal .badge-glyph {
+    -fx-text-fill: #64c8ff;
 }
 
 /* When shell icon loads, hide badge */

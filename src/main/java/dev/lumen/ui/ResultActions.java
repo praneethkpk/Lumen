@@ -40,6 +40,9 @@ final class ResultActions {
         /** Runs a custom user-defined command and dismisses the overlay. */
         void runCustomCommand(String commandName, String commandLine);
 
+        /** Opens a terminal and dismisses the overlay. */
+        void openTerminal(String terminalId);
+
         /** Opens the item after asking the user for command-line arguments. */
         default void openWithArgs(IndexItem item) {
             open(item);
@@ -122,6 +125,8 @@ final class ResultActions {
                             () -> target.runCommand(item.title())));
                 }
             }
+            case TERMINAL -> actions.add(new ActionMenu.Action("Open terminal", "Enter",
+                    () -> target.openTerminal(item.title())));
         }
         return actions;
     }
