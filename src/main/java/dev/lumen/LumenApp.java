@@ -12,6 +12,8 @@ import dev.lumen.platform.ShellLauncher;
 import dev.lumen.platform.SingleInstance;
 import dev.lumen.platform.TrayManager;
 import dev.lumen.providers.CalculatorProvider;
+import dev.lumen.providers.ClipboardProvider;
+import dev.lumen.providers.CommandProvider;
 import dev.lumen.providers.EverythingProvider;
 import dev.lumen.providers.IndexProvider;
 import dev.lumen.providers.Provider;
@@ -65,6 +67,8 @@ public final class LumenApp extends Application {
         providers.add(new CalculatorProvider());
         providers.add(new IndexProvider(index, usage, config));
         providers.add(new WindowProvider());
+        providers.add(new ClipboardProvider(config));
+        providers.add(new CommandProvider(config));
         if (EverythingProvider.isAvailable()) {
             providers.add(new EverythingProvider(config, usage));
         }

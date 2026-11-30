@@ -57,6 +57,15 @@ public final class Config {
     /** %s is replaced with the URL-encoded query. */
     public String webSearchUrl = "https://www.google.com/search?q=%s";
 
+    /** Maximum clipboard history entries to keep. */
+    public int maxClipboardHistory = 50;
+
+    /** Whether to persist clipboard history across restarts. */
+    public boolean persistClipboardHistory = true;
+
+    /** User-defined custom commands (name -> command line). */
+    public java.util.Map<String, String> customCommands = new java.util.LinkedHashMap<>();
+
     public static Path dataDir() {
         String localAppData = System.getenv("LOCALAPPDATA");
         Path base = (localAppData == null || localAppData.isBlank())
@@ -155,6 +164,12 @@ public final class Config {
         }
         if (webSearchUrl == null || !webSearchUrl.contains("%s")) {
             webSearchUrl = "https://www.google.com/search?q=%s";
+        }
+        if (maxClipboardHistory < 10 || maxClipboardHistory > 500) {
+            maxClipboardHistory = 50;
+        }
+        if (customCommands == null) {
+            customCommands = new java.util.LinkedHashMap<>();
         }
     }
 

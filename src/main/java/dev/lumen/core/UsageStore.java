@@ -160,6 +160,19 @@ public final class UsageStore {
         return path == null ? "" : SearchText.normalize(path);
     }
 
+    /**
+     * Returns paths used within the last N hours, sorted by most recent first.
+     */
+    public List<String> getRecent(int hours, int limit) {
+        long cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(hours);
+        return usage.entrySet().stream()
+                .filter(e -> e.getValue().lastUsed() >= cutoff)
+                .sorted((a, b) -> Long.compare(b.getValue().lastUsed(), a.getValue().lastUsed()))
+                .limit(limit)
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
     public synchronized void flush() {
         if (!dirty) {
             return;

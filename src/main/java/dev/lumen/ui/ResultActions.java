@@ -31,6 +31,15 @@ final class ResultActions {
         /** Copies text and dismisses the overlay. */
         void copy(String text);
 
+        /** Pastes text and dismisses the overlay. */
+        void paste(String text);
+
+        /** Runs a system command and dismisses the overlay. */
+        void runCommand(String commandName);
+
+        /** Runs a custom user-defined command and dismisses the overlay. */
+        void runCustomCommand(String commandName, String commandLine);
+
         /** Opens the item after asking the user for command-line arguments. */
         default void openWithArgs(IndexItem item) {
             open(item);
@@ -99,6 +108,20 @@ final class ResultActions {
                     () -> target.copy(item.path())));
             case WEB -> actions.add(new ActionMenu.Action("Search the web", "Enter",
                     () -> target.open(item)));
+            case CLIPBOARD -> actions.add(new ActionMenu.Action("Paste", "Enter",
+                    () -> target.paste(item.path())));
+            case COMMAND -> {
+                // Check if it's a custom command by looking at the subtitle
+                if (item.subtitle() != null && item.subtitle().startsWith("Custom command")) {
+                    // Extract the command line from subtitle (after "Custom command · ")
+                    String cmdline = item.subtitle().substring("Custom command · ".length());
+                    actions.add(new ActionMenu.Action("Run", "Enter",
+                            () -> target.runCustomCommand(item.title(), cmdline)));
+                } else {
+                    actions.add(new ActionMenu.Action("Run", "Enter",
+                            () -> target.runCommand(item.title())));
+                }
+            }
         }
         return actions;
     }

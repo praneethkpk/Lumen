@@ -27,7 +27,8 @@ public record SearchQuery(
         Set<ItemKind> kinds,
         List<String> extensions,
         List<String> pathHints,
-        List<String> exclusions) {
+        List<String> exclusions,
+        Integer recentHours) {
 
     public SearchQuery {
         tokens = List.copyOf(tokens);
@@ -35,6 +36,12 @@ public record SearchQuery(
         extensions = List.copyOf(extensions);
         pathHints = List.copyOf(pathHints);
         exclusions = List.copyOf(exclusions);
+    }
+
+    // Backward compatibility constructor
+    public SearchQuery(String raw, List<String> tokens, Set<ItemKind> kinds,
+                       List<String> extensions, List<String> pathHints, List<String> exclusions) {
+        this(raw, tokens, kinds, extensions, pathHints, exclusions, null);
     }
 
     public static SearchQuery parse(String rawQuery) {
@@ -84,6 +91,15 @@ public record SearchQuery(
                 }
                 continue;
             }
+            if (token.startsWith("recent:")) {
+                String value = token.substring(7);
+                Integer hours = parseDuration(value);
+                if (hours != null) {
+                    // Store the hours for the recent filter
+                    return new SearchQuery(raw, tokens, kinds, extensions, pathHints, exclusions, hours);
+                }
+                continue;
+            }
 
             tokens.add(token);
         }
@@ -97,8 +113,39 @@ public record SearchQuery(
             case "file", "files", "document", "documents" -> ItemKind.FILE;
             case "folder", "folders", "dir", "dirs", "directory", "directories" -> ItemKind.FOLDER;
             case "window", "windows", "win" -> ItemKind.WINDOW;
+            case "clipboard", "clip", "copy" -> ItemKind.CLIPBOARD;
+            case "command", "cmd", "run", "action", "actions" -> ItemKind.COMMAND;
             default -> null;
         };
+    }
+
+    /**
+     * Parses duration strings like "24h", "7d", "30m", "1w".
+     * Returns hours, or null if parsing fails.
+     */
+    private static Integer parseDuration(String value) {
+        if (value == null || value.isBlank()) {
+            return 24; // default
+        }
+        String v = value.toLowerCase(Locale.ROOT).trim();
+        try {
+            if (v.endsWith("h")) {
+                return Integer.parseInt(v.substring(0, v.length() - 1));
+            }
+            if (v.endsWith("m")) {
+                return Math.max(1, Integer.parseInt(v.substring(0, v.length() - 1)) / 60);
+            }
+            if (v.endsWith("d")) {
+                return Integer.parseInt(v.substring(0, v.length() - 1)) * 24;
+            }
+            if (v.endsWith("w")) {
+                return Integer.parseInt(v.substring(0, v.length() - 1)) * 24 * 7;
+            }
+            // Assume hours if just a number
+            return Integer.parseInt(v);
+        } catch (NumberFormatException e) {
+            return 24; // default
+        }
     }
 
     public boolean isEmpty() {

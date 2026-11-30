@@ -35,6 +35,15 @@ public final class SearchEngine {
     public List<Hit> search(String rawQuery) {
         SearchQuery parsed = SearchQuery.parse(rawQuery);
 
+        // Check for recent alias at the start and get hours
+        Integer recentHours = parsed.recentHours();
+        if (recentHours == null && !parsed.tokens().isEmpty()) {
+            String first = SearchText.normalize(parsed.tokens().get(0));
+            if ("recent".equals(first) || "last".equals(first)) {
+                recentHours = 24; // default
+            }
+        }
+
         if (parsed.isEmpty()) {
             for (Provider provider : providers) {
                 List<Hit> hits = provider.initial();
@@ -47,6 +56,11 @@ public final class SearchEngine {
 
         Route route = route(parsed);
         SearchQuery query = route == null ? parsed : route.query();
+        // Include recent hours in the query if not already set by recent: syntax
+        if (query.recentHours() == null && recentHours != null) {
+            query = new SearchQuery(query.raw(), query.tokens(), query.kinds(), query.extensions(),
+                    query.pathHints(), query.exclusions(), recentHours);
+        }
         List<Provider> candidates = route == null ? providers : List.of(route.provider());
 
         Map<String, Hit> best = new LinkedHashMap<>(64);

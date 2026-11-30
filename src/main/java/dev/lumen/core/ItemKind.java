@@ -11,5 +11,9 @@ public enum ItemKind {
     /** A web search; Enter opens the browser. */
     WEB,
     /** An already-open top-level window; Enter switches to it instead of launching. */
-    WINDOW
+    WINDOW,
+    /** Clipboard history entry; Enter pastes the content. */
+    CLIPBOARD,
+    /** A quick action command (lock, sleep, restart, etc.); Enter executes it. */
+    COMMAND
 }

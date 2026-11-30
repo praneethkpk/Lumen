@@ -132,6 +132,8 @@ public final class ResultCell extends ListCell<Hit> {
             case CALC -> "=";
             case WEB -> "↗";
             case WINDOW -> "▣";
+            case CLIPBOARD -> "⎘";
+            case COMMAND -> "⚡";
         };
     }
 
@@ -141,6 +143,8 @@ public final class ResultCell extends ListCell<Hit> {
             case CALC -> "copy";
             case WEB -> "search";
             case WINDOW -> "switch";
+            case CLIPBOARD -> "paste";
+            case COMMAND -> "run";
         };
     }
 }

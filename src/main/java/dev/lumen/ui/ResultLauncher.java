@@ -93,6 +93,33 @@ final class ResultLauncher implements ResultActions.Target {
         clipboard.accept(text);
     }
 
+    @Override
+    public void paste(String text) {
+        hide.run();
+        clipboard.accept(text);
+        // Use Java Robot to paste (Ctrl+V)
+        afterRelease(() -> {
+            try {
+                java.awt.Robot robot = new java.awt.Robot();
+                robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
+                robot.keyPress(java.awt.event.KeyEvent.VK_V);
+                robot.keyRelease(java.awt.event.KeyEvent.VK_V);
+                robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+                return true;
+            } catch (Exception e) {
+                System.err.println("[paste] failed: " + e.getMessage());
+                return false;
+            }
+        }, "Could not paste");
+    }
+
+    @Override
+    public void runCommand(String commandName) {
+        // The CommandProvider handles execution in its search results
+        // This is a fallback - the actual command runs when the Hit is selected
+        hide.run();
+    }
+
     // ---- direct forms --------------------------------------------------
 
     void open(String target) {
@@ -215,5 +242,50 @@ final class ResultLauncher implements ResultActions.Target {
         } catch (RuntimeException e) {
             return true; // not a parseable path: let the shell decide
         }
+    }
+
+    /** Runs a custom user-defined command. */
+    void runCustomCommand(String commandName, String commandLine) {
+        hide.run();
+        afterRelease(() -> {
+            try {
+                // Parse command line into executable + args
+                List<String> parts = parseCommandLine(commandLine);
+                if (parts.isEmpty()) {
+                    return false;
+                }
+                String exe = parts.get(0);
+                String[] args = parts.size() > 1 ? parts.subList(1, parts.size()).toArray(new String[0]) : new String[0];
+                new ProcessBuilder().command(exe).command(args).start();
+                return true;
+            } catch (Exception e) {
+                System.err.println("[custom command] failed to run " + commandName + ": " + e.getMessage());
+                return false;
+            }
+        }, "Could not run custom command: " + commandName);
+    }
+
+    /** Simple command line parser handling quoted arguments. */
+    private static List<String> parseCommandLine(String cmdline) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < cmdline.length(); i++) {
+            char c = cmdline.charAt(i);
+            if (c == '"' && (i == 0 || cmdline.charAt(i - 1) != '\\')) {
+                inQuotes = !inQuotes;
+            } else if (Character.isWhitespace(c) && !inQuotes) {
+                if (!current.isEmpty()) {
+                    parts.add(current.toString());
+                    current.setLength(0);
+                }
+            } else {
+                current.append(c);
+            }
+        }
+        if (!current.isEmpty()) {
+            parts.add(current.toString());
+        }
+        return parts;
     }
 }

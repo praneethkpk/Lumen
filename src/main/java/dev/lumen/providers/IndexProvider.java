@@ -12,6 +12,7 @@ import dev.lumen.core.UsageStore;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Set;
@@ -52,7 +53,7 @@ public final class IndexProvider implements Provider {
 
     @Override
     public List<String> aliases() {
-        return List.of("apps", "app", "files", "file", "folders", "folder", "dir", "dirs");
+        return List.of("apps", "app", "files", "file", "folders", "folder", "dir", "dirs", "recent", "last");
     }
 
     @Override
@@ -61,6 +62,7 @@ public final class IndexProvider implements Provider {
             case "apps", "app" -> Set.of(ItemKind.APP);
             case "files", "file" -> Set.of(ItemKind.FILE, ItemKind.FOLDER);
             case "folders", "folder", "dir", "dirs" -> Set.of(ItemKind.FOLDER);
+            case "recent", "last" -> Set.of(ItemKind.APP, ItemKind.FILE, ItemKind.FOLDER);
             default -> Set.of();
         };
     }
@@ -78,6 +80,11 @@ public final class IndexProvider implements Provider {
     @Override
     public List<Hit> search(SearchQuery query) {
         List<String> tokens = query.tokens();
+
+        // Handle recent filter: if query has recentHours or kind:recent/alias:recent
+        Integer recentHours = query.recentHours();
+        boolean isRecentQuery = recentHours != null || (query.kinds().contains(ItemKind.APP) && tokens.isEmpty());
+
         if (tokens.isEmpty() && !query.hasFilters()) {
             return initial();
         }
@@ -88,8 +95,20 @@ public final class IndexProvider implements Provider {
         PriorityQueue<Hit> top = new PriorityQueue<>(limit + 1, Comparator.comparingInt(Hit::score));
         int threshold = Integer.MIN_VALUE;
 
+        // Build set of recent paths if this is a recent query
+        Set<String> recentPaths = java.util.Collections.emptySet();
+        if (isRecentQuery) {
+            int hours = recentHours != null ? recentHours : 24;
+            recentPaths = new java.util.HashSet<>(usage.getRecent(hours, 200));
+        }
+
         for (IndexEntry entry : store.entries()) {
             if (!query.accepts(entry)) {
+                continue;
+            }
+
+            // Filter for recent items if requested
+            if (isRecentQuery && !recentPaths.contains(entry.pathLower())) {
                 continue;
             }
 

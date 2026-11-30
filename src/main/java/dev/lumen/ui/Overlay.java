@@ -7,9 +7,11 @@ import dev.lumen.core.UsageStore;
 import dev.lumen.platform.WindowFocus;
 import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
+import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
+import javafx.animation.TranslateTransition;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -383,6 +385,17 @@ public final class Overlay {
                     launcher.open(item.path());
                 }
             }
+            case CLIPBOARD -> {
+                hide();
+                launcher.paste(item.path());
+            }
+            case COMMAND -> {
+                // Command execution is handled by CommandProvider's action
+                // The launcher.runCommand is called but the actual execution
+                // happens when the CommandProvider creates the Hit
+                hide();
+                launcher.runCommand(item.title());
+            }
         }
     }
 
@@ -409,6 +422,20 @@ public final class Overlay {
         menu.setMaxHeight(Region.USE_PREF_SIZE);
         actionMenu = menu;
         body.getChildren().add(menu);
+
+        // Animate action menu: slide up + fade in (140ms)
+        menu.setOpacity(0);
+        menu.setTranslateY(20);
+        var fade = new FadeTransition(Duration.millis(140), menu);
+        fade.setFromValue(0);
+        fade.setToValue(1);
+        var slide = new TranslateTransition(Duration.millis(140), menu);
+        slide.setFromY(20);
+        slide.setToY(0);
+        slide.setInterpolator(Interpolator.SPLINE(0.2, 0.8, 0.2, 1));
+        fade.play();
+        slide.play();
+
         Platform.runLater(() -> {
             if (stage.isShowing()) {
                 resize();
@@ -421,13 +448,25 @@ public final class Overlay {
         if (actionMenu == null) {
             return;
         }
-        body.getChildren().remove(actionMenu);
-        actionMenu = null;
-        Platform.runLater(() -> {
-            if (stage.isShowing()) {
-                resize();
-            }
+        // Animate action menu close: slide down + fade out (100ms)
+        var fade = new FadeTransition(Duration.millis(100), actionMenu);
+        fade.setFromValue(1);
+        fade.setToValue(0);
+        var slide = new TranslateTransition(Duration.millis(100), actionMenu);
+        slide.setFromY(0);
+        slide.setToY(12);
+        slide.setInterpolator(Interpolator.EASE_IN);
+        fade.setOnFinished(e -> {
+            body.getChildren().remove(actionMenu);
+            actionMenu = null;
+            Platform.runLater(() -> {
+                if (stage.isShowing()) {
+                    resize();
+                }
+            });
         });
+        fade.play();
+        slide.play();
     }
 
     /** Wraps an action so running it always dismisses the sheet first. */
@@ -564,11 +603,18 @@ public final class Overlay {
         field.requestFocus();
         takeForeground();
 
+        // Show animation: fade in + slide up (120ms, cubic-bezier(0.2, 0.8, 0.2, 1))
         shell.setOpacity(0);
-        FadeTransition fade = new FadeTransition(Duration.millis(110), shell);
+        shell.setTranslateY(8);
+        var fade = new FadeTransition(Duration.millis(120), shell);
         fade.setFromValue(0);
         fade.setToValue(1);
+        var slide = new TranslateTransition(Duration.millis(120), shell);
+        slide.setFromY(8);
+        slide.setToY(0);
+        slide.setInterpolator(Interpolator.SPLINE(0.2, 0.8, 0.2, 1));
         fade.play();
+        slide.play();
 
         startForegroundPoll();
 
@@ -586,8 +632,17 @@ public final class Overlay {
         foregroundPoll.stop();
         awayTicks = 0;
         if (stage.isShowing()) {
-            stage.hide();
-            System.out.println("[hide]");
+            // Hide animation: fade out + slide up (80ms, ease-out)
+            var fade = new FadeTransition(Duration.millis(80), shell);
+            fade.setFromValue(1);
+            fade.setToValue(0);
+            var slide = new TranslateTransition(Duration.millis(80), shell);
+            slide.setFromY(0);
+            slide.setToY(-4);
+            slide.setInterpolator(Interpolator.EASE_OUT);
+            fade.setOnFinished(e -> stage.hide());
+            fade.play();
+            slide.play();
         }
         // Clear the transient UI after the window is gone, so closing the sheet cannot
         // trigger a visible re-layout on the way out.
