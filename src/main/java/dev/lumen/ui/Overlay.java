@@ -585,14 +585,10 @@ public final class Overlay {
         long traceStart = System.nanoTime();
         awayTicks = 0;
 
-        System.out.println("[overlay] show() called, currently showing=" + stage.isShowing());
-
         // Already on screen but behind another window: raise it instead of toggling it away.
         if (stage.isShowing()) {
             takeForeground();
             field.requestFocus();
-            System.out.printf("[show] raised existing window in %.2f ms (foreground=%s)%n",
-                    (System.nanoTime() - traceStart) / 1_000_000.0, WindowFocus.isForeground());
             startForegroundPoll();
             return;
         }
@@ -600,9 +596,7 @@ public final class Overlay {
         field.clear();
         refresh(true);
 
-        System.out.println("[overlay] calling stage.show()");
         stage.show();
-        System.out.println("[overlay] stage.show() returned, stage.isShowing=" + stage.isShowing());
         stage.toFront();
         stage.requestFocus();
         // The stage now has a real width, so this sizes the overlay to its content; before
@@ -664,9 +658,7 @@ public final class Overlay {
      * like it did nothing and the second one closes a window the user cannot see.
      */
     public void toggle() {
-        System.out.println("[overlay] toggle called, showing=" + stage.isShowing() + ", foreground=" + WindowFocus.isForeground());
         if (stage.isShowing() && WindowFocus.isForeground()) {
-            System.out.println("[overlay] hide via toggle (hotkey)");
             hide();
         } else {
             show();

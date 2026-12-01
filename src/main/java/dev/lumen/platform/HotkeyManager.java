@@ -282,8 +282,6 @@ public final class HotkeyManager {
                     }
                     if (result == -1) {
                         // Transient pump error: keep serving the hotkey rather than dying.
-                        System.out.println("[hotkey] message pump error " + Native.getLastError()
-                                + "; retrying");
                         sleepQuietly(500);
                         continue;
                     }
@@ -334,17 +332,13 @@ public final class HotkeyManager {
         try {
             javafx.application.Platform.runLater(() -> {
                 try {
-                    System.out.println("[hotkey] executing callback");
                     callback.run();
-                    System.out.println("[hotkey] callback completed");
                 } catch (Throwable t) {
                     System.err.println("[hotkey] callback threw: " + t);
                     t.printStackTrace();
                 }
             });
         } catch (IllegalStateException e) {
-            // Toolkit not up yet (or shutting down): still honour the press.
-            System.out.println("[hotkey] JavaFX not ready, running callback directly");
             runCallbackSafely(callback);
         }
     }
