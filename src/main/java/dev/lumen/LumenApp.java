@@ -21,6 +21,7 @@ import dev.lumen.providers.TerminalProvider;
 import dev.lumen.providers.WebSearchProvider;
 import dev.lumen.providers.WindowProvider;
 import dev.lumen.ui.Overlay;
+import dev.lumen.ui.SettingsWindow;
 import dev.lumen.util.Log;
 import javafx.animation.PauseTransition;
 import javafx.application.Application;
@@ -128,6 +129,9 @@ public final class LumenApp extends Application {
             }
         }
 
+        // Create settings window (needs overlay for hotkey callback)
+        SettingsWindow settingsWindow = new SettingsWindow(stage, config, index, usage);
+
         // AWT (SystemTray) pulls in its own toolkit; keep it off the critical path.
         // Restart needs the packaged app image; in a development run the item stays disabled.
         boolean packaged = System.getProperty("jpackage.app-path") != null;
@@ -135,6 +139,7 @@ public final class LumenApp extends Application {
                 () -> Platform.runLater(overlay::show),
                 () -> Thread.ofVirtual().name("reindex").start(indexer::rebuild),
                 packaged ? this::restart : null,
+                () -> Platform.runLater(() -> settingsWindow.show()),
                 () -> ShellLauncher.open(Config.dataDir().resolve("lumen.log").toString()),
                 () -> ShellLauncher.open(Config.dataDir().toString()),
                 this::quit

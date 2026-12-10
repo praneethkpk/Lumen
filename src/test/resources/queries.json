@@ -1,0 +1,95 @@
+{
+  "app_queries": [
+    {"query": "chrome", "relevant_titles": ["google chrome"]},
+    {"query": "vsc", "relevant_titles": ["visual studio code"]},
+    {"query": "notepad", "relevant_titles": ["notepad"]},
+    {"query": "calculator", "relevant_titles": ["calculator"]},
+    {"query": "calc", "relevant_titles": ["calculator"]},
+    {"query": "terminal", "relevant_titles": ["terminal"]},
+    {"query": "powershell", "relevant_titles": ["powershell"]},
+    {"query": "slack", "relevant_titles": ["slack"]},
+    {"query": "spotify", "relevant_titles": ["spotify"]},
+    {"query": "discord", "relevant_titles": ["discord"]},
+    {"query": "steam", "relevant_titles": ["steam"]},
+    {"query": "firefox", "relevant_titles": ["firefox"]},
+    {"query": "paint", "relevant_titles": ["paint"]},
+    {"query": "snip", "relevant_titles": ["snipping tool"]},
+    {"query": "task manager", "relevant_titles": ["task manager"]},
+    {"query": "settings", "relevant_titles": ["settings"]},
+    {"query": "google chrome", "relevant_titles": ["google chrome"]},
+    {"query": "vs code", "relevant_titles": ["visual studio code"]}
+  ],
+  "partial_typo_queries": [
+    {"query": "chr", "relevant_titles": ["google chrome"]},
+    {"query": "vis", "relevant_titles": ["visual studio code"]},
+    {"query": "fire", "relevant_titles": ["firefox"]},
+    {"query": "not", "relevant_titles": ["notepad"]},
+    {"query": "calcul", "relevant_titles": ["calculator"]},
+    {"query": "calc", "relevant_titles": ["calculator"]},
+    {"query": "term", "relevant_titles": ["terminal"]},
+    {"query": "pows", "relevant_titles": ["powershell"]},
+    {"query": "slk", "relevant_titles": ["slack"]},
+    {"query": "chrom", "relevant_titles": ["google chrome"]},
+    {"query": "notpad", "relevant_titles": ["notepad"]},
+    {"query": "discrd", "relevant_titles": ["discord"]},
+    {"query": "firefo", "relevant_titles": ["firefox"]},
+    {"query": "terminl", "relevant_titles": ["terminal"]}
+  ],
+  "short_queries": [
+    {"query": "c", "relevant_titles": ["calculator"]},
+    {"query": "g", "relevant_titles": ["google chrome"]},
+    {"query": "v", "relevant_titles": ["visual studio code"]},
+    {"query": "n", "relevant_titles": ["notepad"]},
+    {"query": "s", "relevant_titles": ["slack", "spotify"]}
+  ],
+  "file_queries": [
+    {"query": "report", "relevant_titles": ["report"]}
+  ],
+  "extension_filter_queries": [
+    {"query": "report ext:pdf", "relevant_titles": ["report"]},
+    {"query": "report ext:txt", "relevant_titles": ["report"]}
+  ],
+  "path_hint_queries": [
+    {"query": "in:folder1 report", "relevant_titles": ["report"]},
+    {"query": "in:folder50 report", "relevant_titles": ["report"]},
+    {"query": "in:folder100 report", "relevant_titles": ["report"]},
+    {"query": "in:folder199 report", "relevant_titles": ["report"]}
+  ],
+  "exclusion_queries": [
+    {"query": "report -draft", "relevant_titles": ["report"]}
+  ],
+  "multi_token_queries": [
+    {"query": "visual studio", "relevant_titles": ["visual studio code"]},
+    {"query": "google chrome", "relevant_titles": ["google chrome"]},
+    {"query": "task manager", "relevant_titles": ["task manager"]},
+    {"query": "snipping tool", "relevant_titles": ["snipping tool"]},
+    {"query": "power shell", "relevant_titles": ["powershell"]}
+  ],
+  "app_alias_queries": [
+    {"query": "apps chrome", "relevant_paths": ["apps\\app"], "relevant_titles": ["google chrome"]},
+    {"query": "apps terminal", "relevant_paths": ["apps\\app"], "relevant_titles": ["terminal"]},
+    {"query": "apps powershell", "relevant_paths": ["apps\\app"], "relevant_titles": ["powershell"]},
+    {"query": "apps slack", "relevant_paths": ["apps\\app"], "relevant_titles": ["slack"]},
+    {"query": "apps spotify", "relevant_paths": ["apps\\app"], "relevant_titles": ["spotify"]},
+    {"query": "apps calculator", "relevant_paths": ["apps\\app"], "relevant_titles": ["calculator"]},
+    {"query": "apps firefox", "relevant_paths": ["apps\\app"], "relevant_titles": ["firefox"]},
+    {"query": "apps discord", "relevant_paths": ["apps\\app"], "relevant_titles": ["discord"]},
+    {"query": "apps steam", "relevant_paths": ["apps\\app"], "relevant_titles": ["steam"]},
+    {"query": "apps notepad", "relevant_paths": ["apps\\app"], "relevant_titles": ["notepad"]}
+  ],
+  "edge_cases": [
+    {"query": "vscode", "relevant_titles": ["visual studio code"]},
+    {"query": "snipping", "relevant_titles": ["snipping tool"]},
+    {"query": "task", "relevant_titles": ["task manager"]},
+    {"query": "manager", "relevant_titles": ["task manager"]},
+    {"query": "paint app", "relevant_titles": ["paint"]},
+    {"query": "spotify app", "relevant_titles": ["spotify"]},
+    {"query": "discord app", "relevant_titles": ["discord"]},
+    {"query": "slack app", "relevant_titles": ["slack"]},
+    {"query": "task mgr", "relevant_titles": ["task manager"]},
+    {"query": "apps vsc", "relevant_paths": ["apps\\app"], "relevant_titles": ["visual studio code"]},
+    {"query": "apps paint", "relevant_paths": ["apps\\app"], "relevant_titles": ["paint"]},
+    {"query": "apps snip", "relevant_paths": ["apps\\app"], "relevant_titles": ["snipping tool"]},
+    {"query": "apps settings", "relevant_paths": ["apps\\app"], "relevant_titles": ["settings"]}
+  ]
+}

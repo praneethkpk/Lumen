@@ -77,6 +77,13 @@ public final class TrayManager {
     public static void install(Runnable openAction, Runnable reindexAction,
                                Runnable restartAction, Runnable openLogAction,
                                Runnable openDataAction, Runnable quitAction) {
+        install(openAction, reindexAction, restartAction, null, openLogAction, openDataAction, quitAction);
+    }
+
+    public static void install(Runnable openAction, Runnable reindexAction,
+                               Runnable restartAction, Runnable settingsAction,
+                               Runnable openLogAction, Runnable openDataAction,
+                               Runnable quitAction) {
         if (!SystemTray.isSupported()) {
             System.err.println("[tray] system tray not supported");
             return;
@@ -94,6 +101,14 @@ public final class TrayManager {
                 MenuItem reindex = new MenuItem("Rebuild index");
                 reindex.addActionListener(e -> reindexAction.run());
 
+                MenuItem settings = new MenuItem("Settings");
+                settings.addActionListener(e -> {
+                    if (settingsAction != null) {
+                        settingsAction.run();
+                    }
+                });
+                settings.setEnabled(settingsAction != null);
+
                 MenuItem restart = new MenuItem("Restart Lumen");
                 restart.addActionListener(e -> {
                     if (restartAction != null) {
@@ -106,6 +121,7 @@ public final class TrayManager {
                 menu.addSeparator();
                 menu.add(open);
                 menu.add(reindex);
+                menu.add(settings);
                 menu.add(restart);
 
                 if (openLogAction != null) {

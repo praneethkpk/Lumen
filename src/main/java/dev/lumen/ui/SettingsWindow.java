@@ -11,7 +11,6 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
-import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.*;
@@ -32,12 +31,16 @@ import java.util.Optional;
 public final class SettingsWindow {
 
     private final Stage stage;
+    private final Stage ownerStage;
     private final Config config;
     private final IndexStore indexStore;
     private final UsageStore usageStore;
-    private String pendingHotkey = "";
+    private boolean capturingHotkey = false;
+    private TextField hotkeyField;
+    private Runnable settingsOverlayCallback = null;
 
     public SettingsWindow(Stage owner, Config config, IndexStore indexStore, UsageStore usageStore) {
+        this.ownerStage = owner;
         this.config = config;
         this.indexStore = indexStore;
         this.usageStore = usageStore;
@@ -97,24 +100,129 @@ public final class SettingsWindow {
         root.getChildren().add(buttonBox);
 
         Scene scene = new Scene(root);
+
+        // Live hotkey capture via scene filter - intercepts any key event before it reaches controls
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, this::handleKeyEvent);
+
         stage.setScene(scene);
+    }
+
+    /**
+     * Live hotkey capture: when the hotkey field is focused, capture any modifier+key combination.
+     * Shows the detected key combo immediately without typing. Press Esc to clear.
+     */
+    private void handleKeyEvent(KeyEvent e) {
+        if (!capturingHotkey) {
+            return;
+        }
+
+        // Check if this is a hotkey-like combination (modifier + key)
+        boolean isModifierPressed = e.isAltDown() || e.isControlDown() || e.isShortcutDown() || e.isShiftDown();
+        boolean isKeyCode = e.getCode() != KeyCode.UNDEFINED;
+
+        if (isModifierPressed && isKeyCode) {
+            capturingHotkey = false;
+            String detected = hotkeyFromEvent(e);
+            if (HotkeySpec.isValid(detected)) {
+                hotkeyField.setText(detected);
+                e.consume();
+            } else {
+                // Invalid - start capturing again
+                capturingHotkey = true;
+            }
+            return;
+        }
+
+        if (e.getCode() == KeyCode.ESCAPE && capturingHotkey) {
+            capturingHotkey = false;
+            hotkeyField.setText("");
+            e.consume();
+        }
+    }
+
+    /** Convert a JavaFX key event to the HotkeyManager string format. */
+    private String hotkeyFromEvent(KeyEvent e) {
+        StringBuilder sb = new StringBuilder();
+        if (e.isControlDown()) sb.append("CTRL+");
+        if (e.isAltDown()) sb.append("ALT+");
+        if (e.isShiftDown()) sb.append("SHIFT+");
+        if (e.isShortcutDown()) sb.append("WIN+");
+
+        String keyName = switch (e.getCode()) {
+            case KeyCode.SPACE -> "SPACE";
+            case KeyCode.ENTER -> "ENTER";
+            case KeyCode.TAB -> "TAB";
+            case KeyCode.ESCAPE -> "ESC";
+            case KeyCode.BACK_QUOTE, KeyCode.QUOTE -> "BACKTICK";
+            case KeyCode.DIGIT0 -> "0";
+            case KeyCode.DIGIT1 -> "1";
+            case KeyCode.DIGIT2 -> "2";
+            case KeyCode.DIGIT3 -> "3";
+            case KeyCode.DIGIT4 -> "4";
+            case KeyCode.DIGIT5 -> "5";
+            case KeyCode.DIGIT6 -> "6";
+            case KeyCode.DIGIT7 -> "7";
+            case KeyCode.DIGIT8 -> "8";
+            case KeyCode.DIGIT9 -> "9";
+            case KeyCode.A -> "A";
+            case KeyCode.B -> "B";
+            case KeyCode.C -> "C";
+            case KeyCode.D -> "D";
+            case KeyCode.E -> "E";
+            case KeyCode.F -> "F";
+            case KeyCode.G -> "G";
+            case KeyCode.H -> "H";
+            case KeyCode.I -> "I";
+            case KeyCode.J -> "J";
+            case KeyCode.K -> "K";
+            case KeyCode.L -> "L";
+            case KeyCode.M -> "M";
+            case KeyCode.N -> "N";
+            case KeyCode.O -> "O";
+            case KeyCode.P -> "P";
+            case KeyCode.Q -> "Q";
+            case KeyCode.R -> "R";
+            case KeyCode.S -> "S";
+            case KeyCode.T -> "T";
+            case KeyCode.U -> "U";
+            case KeyCode.V -> "V";
+            case KeyCode.W -> "W";
+            case KeyCode.X -> "X";
+            case KeyCode.Y -> "Y";
+            case KeyCode.Z -> "Z";
+            default -> {
+                if (e.getCode().name().startsWith("F") && e.getCode().name().length() <= 4) {
+                    yield e.getCode().name();
+                }
+                yield e.getCode().name().replace("_", "");
+            }
+        };
+        sb.append(keyName);
+        return sb.toString();
     }
 
     private TitledPane buildGeneralSection() {
         VBox vbox = new VBox(16);
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
-        // Hotkey
+        // Hotkey label and field
         Label hotkeyLabel = new Label("Hotkey:");
         hotkeyLabel.setFont(Font.font(14));
-        TextField hotkeyField = new TextField(config.hotkey);
+        hotkeyField = new TextField(config.hotkey);
         hotkeyField.setMaxWidth(180);
         hotkeyField.setPrefWidth(180);
         hotkeyField.setAlignment(Pos.CENTER);
         hotkeyField.setFocusTraversable(true);
 
+        // Make field clickable to start live capture
+        hotkeyField.setOnMouseClicked(e -> {
+            capturingHotkey = true;
+            hotkeyField.setText("");
+            e.consume();
+        });
+
         // Live capture hint
-        Label hintLabel = new Label("(Press any modifier + key to set; Esc to clear)");
+        Label hintLabel = new Label("(Click to capture; Esc to clear)");
         hintLabel.setStyle("-fx-text-fill: #666;");
         hintLabel.setFont(Font.font(10));
 
@@ -123,42 +231,37 @@ public final class SettingsWindow {
         hotkeyBox.setAlignment(Pos.CENTER_LEFT);
 
         // Apply hotkey button
-        Button applyHotkeyBtn = new Button("Set");
+        Button applyHotkeyBtn = new Button("Apply");
         applyHotkeyBtn.setOnAction(e -> {
             String newSpec = hotkeyField.getText().trim();
             if (!newSpec.isBlank() && HotkeySpec.isValid(newSpec)) {
-                pendingHotkey = newSpec;
-                applyHotkeyNow(newSpec, hotkeyField);
-            } else if (newSpec.isBlank() || newSpec.equalsIgnoreCase("esc")) {
-                pendingHotkey = "";
-                config.hotkey = "ALT+SPACE";
-                hotkeyField.setText("ALT+SPACE");
-                HotkeyManager.uninstall();
-                HotkeyManager.install("ALT+SPACE", () -> {
-                    if (stage != null && stage.isShowing()) {
-                        stage.hide();
-                    }
-                }, label -> {});
-                hotkeyField.setText("ALT+SPACE");
+                applyHotkeyNow(newSpec);
             } else {
-                // Invalid combo - shake the field
+                // Invalid or cleared - show error
                 hotkeyField.setStyle("-fx-border-color: #d00;");
-                hotkeyField.requestFocus();
-                hotkeyField.selectEnd();
-                // Clear shake style after a moment
-                javafx.animation.PauseTransition shake = new javafx.animation.PauseTransition(javafx.util.Duration.millis(200));
-                shake.setOnFinished(fxEvent -> hotkeyField.setStyle(""));
-                shake.playFromStart();
+                javafx.animation.PauseTransition clearStyle = new javafx.animation.PauseTransition(javafx.util.Duration.millis(200));
+                clearStyle.setOnFinished(ev -> hotkeyField.setStyle(""));
+                clearStyle.playFromStart();
             }
         });
 
         vbox.getChildren().addAll(hotkeyBox, applyHotkeyBtn);
 
-        // Show current status
-        StatusLabel statusLabel = new StatusLabel("Current: " + config.hotkey);
+        // Show current registration status
+        StatusLabel statusLabel = new StatusLabel("Status: " + statusSummary());
         vbox.getChildren().add(statusLabel);
 
         return new TitledPane("General", vbox);
+    }
+
+    /** Returns a short status summary for the settings display. */
+    private String statusSummary() {
+        HotkeyManager.Status status = HotkeyManager.currentStatus();
+        if (status.registered()) {
+            String primary = status.primary() ? "primary" : "fallback";
+            return status.label() + " (" + primary + ") - " + (status.detail());
+        }
+        return "Not registered - " + (status.detail());
     }
 
     private TitledPane buildSearchSection() {
@@ -267,45 +370,38 @@ public final class SettingsWindow {
         return new TitledPane("Appearance", vbox);
     }
 
-    private void applyHotkeyNow(String newSpec, TextField field) {
+    private void applyHotkeyNow(String newSpec) {
         // Update the config first so the UI reflects it immediately
         config.hotkey = newSpec;
-        field.setText(newSpec);
+        hotkeyField.setText(newSpec);
 
         // Reinstall the hotkey with the new combination
         HotkeyManager.uninstall();
-        HotkeyManager.install(newSpec, () -> {
-            // Hotkey pressed - show the overlay
-            if (stage != null && stage.isShowing()) {
-                stage.hide();
+        HotkeyManager.install(newSpec, this::hideSettingsOnHotkey, label -> {
+            // label is the effective key combo, or null if nothing available
+            if (label != null) {
+                TrayManager.notify("Hotkey set", "Using " + label + " to open Lumen");
+                // Update field to show what actually registered
+                hotkeyField.setText(label);
+            } else {
+                TrayManager.notify("Hotkey unavailable",
+                        "Another app owns " + newSpec + ". Right-click the tray icon to open Lumen.");
+                // Reset to default
+                config.hotkey = "ALT+SPACE";
+                hotkeyField.setText("ALT+SPACE");
             }
-        }, label -> {
-                    // label is the effective key combo, or null if nothing available
-                    if (label != null) {
-                        TrayManager.notify("Hotkey set", "Using " + label + " to open Lumen");
-                    } else {
-                        TrayManager.notify("Hotkey unavailable",
-                                "Another app owns " + newSpec + ". Right-click the tray icon to open Lumen.");
-                    }
-                    // Re-install with the original fallback chain
-                    HotkeyManager.install("ALT+SPACE", () -> {
-                        if (stage != null && stage.isShowing()) {
-                            stage.hide();
-                        }
-                    }, label2 -> {});
-                    field.setText("ALT+SPACE");
-                });
+        });
+    }
+
+    private void hideSettingsOnHotkey() {
+        if (ownerStage != null && ownerStage.isShowing()) {
+            ownerStage.hide();
+        }
     }
 
     private void applyChanges() {
         // Save config to disk
         config.save();
-
-        // Re-apply the hotkey with the pending combination if there is one
-        if (!pendingHotkey.isBlank()) {
-            applyHotkeyNow(pendingHotkey, null);
-        }
-
         stage.close();
     }
 
