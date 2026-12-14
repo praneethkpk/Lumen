@@ -24,12 +24,14 @@ public final class SearchEngine {
 
     private final List<Provider> providers;
     private final Config config;
+    private final UsageStore usage;
 
-    public SearchEngine(List<Provider> providers, Config config) {
+    public SearchEngine(List<Provider> providers, Config config, UsageStore usage) {
         this.providers = providers.stream()
                 .sorted(Comparator.comparingInt(Provider::order))
                 .toList();
         this.config = config;
+        this.usage = usage;
     }
 
     public List<Hit> search(String rawQuery) {
@@ -61,10 +63,16 @@ public final class SearchEngine {
             query = new SearchQuery(query.raw(), query.tokens(), query.kinds(), query.extensions(),
                     query.pathHints(), query.exclusions(), recentHours);
         }
-        List<Provider> candidates = route == null ? providers : List.of(route.provider());
+
+        // Resolve synonyms for better matching
+        String normalizedQuery = resolveSynonyms(query.normalized());
+        List<String> resolvedTokens = resolveSynonymsForTokens(query.tokens());
 
         Map<String, Hit> best = new LinkedHashMap<>(64);
-        for (Provider provider : candidates) {
+        for (Provider provider : providers) {
+            if (route != null && provider != route.provider()) {
+                continue;
+            }
             if (!query.tokens().isEmpty()
                     && query.normalized().length() < provider.minQueryLength()) {
                 continue;
@@ -73,7 +81,6 @@ public final class SearchEngine {
             try {
                 hits = provider.search(query);
             } catch (RuntimeException e) {
-                // One broken source must never make the launcher look dead.
                 System.err.println("[search] provider " + provider.id() + " failed: " + e);
                 continue;
             }
@@ -85,11 +92,43 @@ public final class SearchEngine {
         }
 
         List<Hit> ranked = new ArrayList<>(best.values());
-        ranked.sort(Comparator
-                .comparingInt(Hit::score).reversed()
-                .thenComparingInt(h -> h.item().title().length())
-                .thenComparing(h -> SearchText.lower(h.item().title()))
-                .thenComparing(h -> SearchText.lower(h.item().path())));
+        ranked.sort((a, b) -> {
+            // Apply usage boost to base score
+            int aScore = a.score() + usage.boostNormalized(SearchText.normalize(a.item().path()));
+            int bScore = b.score() + usage.boostNormalized(SearchText.normalize(b.item().path()));
+
+            int scoreCmp = Integer.compare(bScore, aScore);
+            if (scoreCmp != 0) return scoreCmp;
+
+            // Apply fuzzy matching bonus for typo tolerance
+            int aFuzzyBonus = fuzzyMatchBonus(resolvedTokens, a.item());
+            int bFuzzyBonus = fuzzyMatchBonus(resolvedTokens, b.item());
+            int fuzzyCmp = Integer.compare(bFuzzyBonus, aFuzzyBonus);
+            if (fuzzyCmp != 0) return fuzzyCmp;
+
+            // Apply synonym-aware matching bonus
+            int aSynonymBonus = synonymMatchBonus(normalizedQuery, a.item(), resolvedTokens);
+            int bSynonymBonus = synonymMatchBonus(normalizedQuery, b.item(), resolvedTokens);
+            int synonymCmp = Integer.compare(bSynonymBonus, aSynonymBonus);
+            if (synonymCmp != 0) return synonymCmp;
+
+            // Multi-token query bonus: prefer items that match more query words
+            int aTokenBonus = tokenMatchBonus(resolvedTokens, a.item());
+            int bTokenBonus = tokenMatchBonus(resolvedTokens, b.item());
+            int tokenCmp = Integer.compare(bTokenBonus, aTokenBonus);
+            if (tokenCmp != 0) return tokenCmp;
+
+            // Title length tie-breaker
+            int lenCmp = Integer.compare(a.item().title().length(), b.item().title().length());
+            if (lenCmp != 0) return lenCmp;
+
+            // Title alphabetical
+            int titleCmp = SearchText.lower(a.item().title()).compareTo(SearchText.lower(b.item().title()));
+            if (titleCmp != 0) return titleCmp;
+
+            // Path as final tie-breaker
+            return SearchText.lower(a.item().path()).compareTo(SearchText.lower(b.item().path()));
+        });
 
         int limit = Math.min(ranked.size(), config.maxResults);
         return limit == ranked.size() ? ranked : new ArrayList<>(ranked.subList(0, limit));
@@ -114,6 +153,138 @@ public final class SearchEngine {
             }
         }
         return null;
+    }
+
+    /**
+     * Resolves synonyms in a query. E.g., "chrome" -> "google chrome".
+     */
+    private String resolveSynonyms(String query) {
+        if (query == null || query.isEmpty()) {
+            return query;
+        }
+        String canonical = SynonymRegistry.getCanonical(query);
+        return canonical != null ? canonical : query;
+    }
+
+    /**
+     * Resolves synonyms for each token in a multi-token query.
+     */
+    private List<String> resolveSynonymsForTokens(List<String> tokens) {
+        List<String> resolved = new ArrayList<>(tokens.size());
+        for (String token : tokens) {
+            String canonical = SynonymRegistry.getCanonical(token);
+            resolved.add(canonical != null ? canonical : token);
+        }
+        return resolved;
+    }
+
+    /**
+     * Computes a bonus for synonym matches. More matches = higher bonus.
+     */
+    private int synonymMatchBonus(String normalizedQuery, IndexItem item, List<String> tokens) {
+        if (item == null || normalizedQuery == null) {
+            return 0;
+        }
+
+        int bonus = 0;
+        String titleLower = SearchText.lower(item.title());
+        String pathLower = SearchText.lower(item.path());
+
+        for (String token : tokens) {
+            String canonical = SynonymRegistry.getCanonical(token);
+            if (canonical != null) {
+                // Bonus if the canonical term appears in title or path
+                if (titleLower.contains(canonical)) {
+                    bonus += 10;
+                }
+                if (pathLower.contains(canonical)) {
+                    bonus += 5;
+                }
+            }
+        }
+
+        return bonus;
+    }
+
+    /**
+     * Computes a bonus for matching more tokens in multi-token queries.
+     * Higher bonus for matching more words.
+     */
+    private int tokenMatchBonus(List<String> tokens, IndexItem item) {
+        if (tokens.isEmpty()) {
+            return 0;
+        }
+
+        int bonus = 0;
+        String titleLower = SearchText.lower(item.title());
+        String pathLower = SearchText.lower(item.path());
+
+        for (String token : tokens) {
+            // Direct token match
+            if (titleLower.contains(token)) {
+                bonus += 5;
+            }
+            if (pathLower.contains(token)) {
+                bonus += 2;
+            }
+
+            // Synonym match
+            String canonical = SynonymRegistry.getCanonical(token);
+            if (canonical != null) {
+                if (titleLower.contains(canonical)) {
+                    bonus += 8;
+                }
+                if (pathLower.contains(canonical)) {
+                    bonus += 4;
+                }
+            }
+        }
+
+        return bonus;
+    }
+
+    /**
+     * Computes a fuzzy match bonus for typo tolerance.
+     * Gives bonus points when query tokens fuzzy-match the item title/path.
+     */
+    private int fuzzyMatchBonus(List<String> tokens, IndexItem item) {
+        if (tokens.isEmpty() || item == null) {
+            return 0;
+        }
+
+        int bonus = 0;
+        String titleLower = SearchText.lower(item.title());
+        String pathLower = SearchText.lower(item.path());
+
+        for (String token : tokens) {
+            if (token.length() < 2) continue;
+
+            int maxDist = FuzzyMatch.maxDistanceForQuery(token);
+
+            // Check fuzzy match against title words
+            FuzzyMatch.Result titleResult = FuzzyMatch.checkWordPrefix(token, titleLower, maxDist);
+            if (titleResult.matches()) {
+                // Exact prefix match gets max bonus
+                if (titleResult.distance() == 0) {
+                    bonus += 12;
+                } else {
+                    // Fuzzy match gets decreasing bonus based on distance
+                    bonus += Math.max(0, 8 - titleResult.distance() * 2);
+                }
+            }
+
+            // Also check path
+            FuzzyMatch.Result pathResult = FuzzyMatch.checkWordPrefix(token, pathLower, maxDist);
+            if (pathResult.matches()) {
+                if (pathResult.distance() == 0) {
+                    bonus += 6;
+                } else {
+                    bonus += Math.max(0, 4 - pathResult.distance() * 2);
+                }
+            }
+        }
+
+        return bonus;
     }
 
     private record Route(Provider provider, SearchQuery query) {

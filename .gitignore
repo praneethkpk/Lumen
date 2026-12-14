@@ -7,3 +7,9 @@ dist/
 run.out
 run.err
 .cache/
+
+# User data - contains sensitive keys
+AppData/
+.lumen/
+config.json
+usage.json

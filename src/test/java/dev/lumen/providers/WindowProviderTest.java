@@ -4,9 +4,11 @@ import dev.lumen.config.Config;
 import dev.lumen.core.Hit;
 import dev.lumen.core.ItemKind;
 import dev.lumen.core.SearchEngine;
+import dev.lumen.core.UsageStore;
 import dev.lumen.platform.OpenWindows;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,7 +28,7 @@ class WindowProviderTest {
                     "C:\\Windows\\notepad.exe", false));
 
     private static SearchEngine engine(List<OpenWindows.Window> windows) {
-        return new SearchEngine(List.of(new WindowProvider(() -> windows)), new Config());
+        return new SearchEngine(List.of(new WindowProvider(() -> windows)), new Config(), new UsageStore(Path.of("target", "usage-test.json")));
     }
 
     @Test

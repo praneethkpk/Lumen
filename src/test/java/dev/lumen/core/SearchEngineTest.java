@@ -17,7 +17,7 @@ class SearchEngineTest {
         FakeProvider index = new FakeProvider("index", 10, List.of("apps"), 0);
         FakeProvider web = new FakeProvider("web", 20, List.of("g"), 1);
         web.results = List.of(hit("cats", "https://example.com/cats", 10));
-        SearchEngine engine = new SearchEngine(List.of(index, web), new Config());
+        SearchEngine engine = new SearchEngine(List.of(index, web), new Config(), new UsageStore(java.nio.file.Path.of("target", "usage-test.json")));
 
         List<Hit> hits = engine.search("g cats");
 
@@ -31,7 +31,7 @@ class SearchEngineTest {
     void providersBelowMinimumQueryLengthAreSkipped() {
         FakeProvider shortQueries = new FakeProvider("short", 10, List.of(), 3);
         shortQueries.results = List.of(hit("result", "p", 10));
-        SearchEngine engine = new SearchEngine(List.of(shortQueries), new Config());
+        SearchEngine engine = new SearchEngine(List.of(shortQueries), new Config(), new UsageStore(java.nio.file.Path.of("target", "usage-test.json")));
 
         assertEquals(0, engine.search("ab").size());
         assertTrue(shortQueries.queries.isEmpty());
@@ -43,7 +43,7 @@ class SearchEngineTest {
     void filterOnlyQueriesBypassMinimumLength() {
         FakeProvider provider = new FakeProvider("filtered", 10, List.of(), 5);
         provider.results = List.of(hit("result", "p", 10));
-        SearchEngine engine = new SearchEngine(List.of(provider), new Config());
+        SearchEngine engine = new SearchEngine(List.of(provider), new Config(), new UsageStore(java.nio.file.Path.of("target", "usage-test.json")));
 
         assertEquals(1, engine.search("ext:pdf").size());
         assertEquals(List.of("ext:pdf"), provider.queries);
@@ -55,7 +55,7 @@ class SearchEngineTest {
         broken.fail = true;
         FakeProvider healthy = new FakeProvider("healthy", 20, List.of(), 0);
         healthy.results = List.of(hit("still here", "p", 10));
-        SearchEngine engine = new SearchEngine(List.of(broken, healthy), new Config());
+        SearchEngine engine = new SearchEngine(List.of(broken, healthy), new Config(), new UsageStore(java.nio.file.Path.of("target", "usage-test.json")));
 
         List<Hit> hits = engine.search("query");
 
@@ -69,7 +69,7 @@ class SearchEngineTest {
         later.initial = List.of(hit("later", "p1", 10));
         FakeProvider earlier = new FakeProvider("earlier", 10, List.of(), 0);
         earlier.initial = List.of(hit("earlier", "p2", 10));
-        SearchEngine engine = new SearchEngine(List.of(later, earlier), new Config());
+        SearchEngine engine = new SearchEngine(List.of(later, earlier), new Config(), new UsageStore(java.nio.file.Path.of("target", "usage-test.json")));
 
         List<Hit> hits = engine.search("");
 
@@ -83,7 +83,7 @@ class SearchEngineTest {
         first.results = List.of(hit("low", "same-path", 10));
         FakeProvider second = new FakeProvider("second", 20, List.of(), 0);
         second.results = List.of(hit("high", "same-path", 90));
-        SearchEngine engine = new SearchEngine(List.of(first, second), new Config());
+        SearchEngine engine = new SearchEngine(List.of(first, second), new Config(), new UsageStore(java.nio.file.Path.of("target", "usage-test.json")));
 
         List<Hit> hits = engine.search("query");
 

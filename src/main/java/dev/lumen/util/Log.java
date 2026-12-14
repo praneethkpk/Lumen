@@ -64,6 +64,14 @@ public final class Log {
         return Config.dataDir().resolve("lumen.log");
     }
 
+    public static void info(String msg) {
+        System.out.println("[info] " + msg);
+    }
+
+    public static void error(String msg) {
+        System.err.println("[error] " + msg);
+    }
+
     /** Called on every uncaught exception, from any thread, after the trace is written. */
     public static void setCrashListener(Consumer<Throwable> listener) {
         crashListener = listener == null ? error -> {

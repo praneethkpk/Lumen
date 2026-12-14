@@ -30,7 +30,7 @@ class EvalHarnessTest {
         Config config = new Config();
         config.maxResults = 40;
         SearchEngine engine = new SearchEngine(
-                List.of(new IndexProvider(store, usage, config)), config);
+                List.of(new IndexProvider(store, usage, config)), config, usage);
 
         List<QueryJudgment> judgments = EvalQueries.synthetic();
         EvalResults results = EvalRunner.evaluate(judgments, engine, store);

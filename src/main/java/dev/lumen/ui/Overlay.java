@@ -2,17 +2,21 @@ package dev.lumen.ui;
 
 import dev.lumen.core.Hit;
 import dev.lumen.core.IndexItem;
+import dev.lumen.core.QueryCompletions;
 import dev.lumen.core.SearchEngine;
 import dev.lumen.core.UsageStore;
 import dev.lumen.platform.WindowFocus;
+import dev.lumen.ui.ResultPreview;
 import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.PauseTransition;
+import javafx.animation.ScaleTransition;
 import javafx.animation.Timeline;
 import javafx.animation.TranslateTransition;
 import javafx.application.Platform;
+import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
@@ -22,24 +26,34 @@ import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
+import javafx.scene.effect.BoxBlur;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.Rectangle;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import javafx.util.Duration;
 
+import javax.imageio.ImageIO;
 import java.awt.MouseInfo;
 import java.awt.Point;
+import java.awt.Robot;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
@@ -53,9 +67,9 @@ import java.util.function.IntSupplier;
  */
 public final class Overlay {
 
-    private static final double WIDTH = 720;
-    private static final double ROW_HEIGHT = 52;
-    private static final int MAX_VISIBLE_ROWS = 9;
+    private static final double WIDTH = 760;
+    private static final double ROW_HEIGHT = 56;
+    private static final int MAX_VISIBLE_ROWS = 8;
 
     /**
      * How often the native foreground window is checked while the overlay is visible.
@@ -78,14 +92,26 @@ public final class Overlay {
     private final BooleanSupplier rebuilding;
     private final BooleanSupplier truncated;
 
+    private static final int MAX_SUGGESTIONS = 5;
+
     private final VBox shell = new VBox(6);
     private final TextField field = new TextField();
     private final ListView<Hit> list = new ListView<>();
+    private final ListView<QueryCompletions.Completion> suggestionsList = new ListView<>();
+    private final PauseTransition suggestionsDelay = new PauseTransition(Duration.millis(150));
+    private final ResultPreview preview = new ResultPreview();
     /** Results plus, when open, the action sheet beside them. */
     private final HBox body = new HBox(8);
     private final Label footerRight = new Label();
     private final Label errorBanner = new Label();
     private final PauseTransition errorTimer = new PauseTransition(Duration.seconds(4));
+
+    /** Blurred screenshot of the desktop, sitting under the translucent shell. */
+    private final ImageView backdrop = new ImageView();
+    private final Pane backdropLayer = new Pane();
+    private final Rectangle backdropClip = new Rectangle();
+    private Robot robot;
+
     private StackPane root;
     private ActionMenu actionMenu;
     private final ResultLauncher launcher;
@@ -119,11 +145,19 @@ public final class Overlay {
         stage.setAlwaysOnTop(true);
         stage.setResizable(false);
         stage.setTitle("Lumen");
+        java.net.URL icon = getClass().getResource("/lumen.png");
+        if (icon != null) {
+            stage.getIcons().add(new javafx.scene.image.Image(icon.toExternalForm()));
+        }
 
         StackPane built = buildRoot();
         root = built;
         Scene scene = new Scene(built, WIDTH + 52, 160, Color.TRANSPARENT);
         scene.getStylesheets().add(getClass().getResource("/styles.css").toExternalForm());
+        // Belt and braces: nothing behind the card may paint, so the stage stays a
+        // transparent sheet with only the glass panel drawn on it.
+        built.setStyle("-fx-background-color: transparent;");
+        scene.setFill(Color.TRANSPARENT);
 
         scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             // The action sheet owns the keyboard while it is open: Esc backs out of the
@@ -195,24 +229,56 @@ public final class Overlay {
     private StackPane buildRoot() {
         shell.getStyleClass().add("shell");
         shell.setPrefWidth(WIDTH);
-        shell.setPadding(new Insets(12, 14, 8, 14));
+        // The shell is a card, not a full-window surface: never let the StackPane stretch
+        // it to the stage's size (that also keeps the stage sized to the content).
+        shell.setMaxWidth(Region.USE_PREF_SIZE);
+        shell.setMaxHeight(Region.USE_PREF_SIZE);
+        shell.setPadding(new Insets(14, 16, 12, 16));
 
         field.getStyleClass().add("search-field");
-        field.setPromptText("Search apps and files…");
+        field.setPromptText("Search apps, files, or ask anything…");
         HBox.setHgrow(field, Priority.ALWAYS);
         field.textProperty().addListener((obs, old, value) -> {
-            // A different query invalidates the actions for the previous row.
             closeActions();
             clearError();
             refresh(true);
+        });
+        suggestionsList.getStyleClass().add("suggestions-list");
+        suggestionsList.setFocusTraversable(false);
+        suggestionsList.setFixedCellSize(34);
+        suggestionsList.setCellFactory(view -> new SuggestionCell());
+        suggestionsList.setOnMouseClicked(event -> {
+            if (event.getButton() == MouseButton.PRIMARY) {
+                acceptSuggestion();
+            }
         });
 
         Label keycap = new Label("ESC");
         keycap.getStyleClass().add("kbd");
         keycap.setAlignment(Pos.CENTER);
 
-        HBox searchRow = new HBox(10, magnifier(), field, keycap);
-        searchRow.setAlignment(Pos.CENTER_LEFT);
+        Region glyph = magnifier();
+
+        // The search bar is one pill: the magnifier and the Esc keycap float inside it so
+        // the text field reads as a single control rather than three stacked widgets.
+        StackPane searchPill = new StackPane(field, glyph, keycap);
+        searchPill.getStyleClass().add("search-pill");
+        searchPill.setMinHeight(48);
+        searchPill.setPrefHeight(48);
+        searchPill.setMaxHeight(48);
+        StackPane.setAlignment(glyph, Pos.CENTER_LEFT);
+        StackPane.setMargin(glyph, new Insets(0, 0, 0, 15));
+        StackPane.setAlignment(keycap, Pos.CENTER_RIGHT);
+        StackPane.setMargin(keycap, new Insets(0, 10, 0, 0));
+        field.focusedProperty().addListener((obs, was, focused) -> {
+            if (focused) {
+                if (!searchPill.getStyleClass().contains("focused")) {
+                    searchPill.getStyleClass().add("focused");
+                }
+            } else {
+                searchPill.getStyleClass().remove("focused");
+            }
+        });
 
         Region divider = new Region();
         divider.getStyleClass().add("divider");
@@ -250,13 +316,30 @@ public final class Overlay {
         // The list must be able to give up width when the action sheet takes a column.
         list.setMinWidth(0);
         list.setMaxWidth(Double.MAX_VALUE);
-        body.getChildren().add(list);
+        body.getChildren().addAll(list, preview.getContainer());
 
-        shell.getChildren().addAll(searchRow, divider, errorBanner, body, footer);
+        shell.getChildren().addAll(searchPill, divider, errorBanner, suggestionsList, body, footer);
 
-        StackPane container = new StackPane(shell);
-        container.setPadding(new Insets(26));
+        // A frosted layer under the panel: the desktop is captured before the stage is
+        // shown, blurred, and clipped to the shell's rounded shape. If capture fails the
+        // shell's own translucent fill still reads as glass.
+        backdrop.setPreserveRatio(false);
+        backdrop.setSmooth(true);
+        backdrop.setOpacity(0.55);
+        backdrop.setMouseTransparent(true);
+        backdrop.setEffect(new BoxBlur(40, 40, 2));
+
+        // The blur spills past the card's edges, so it lives inside a clipped layer that is
+        // unmanaged (it must never influence the stage size) and positioned in syncBackdrop().
+        backdropLayer.getChildren().add(backdrop);
+        backdropLayer.setClip(backdropClip);
+        backdropLayer.setMouseTransparent(true);
+        backdropLayer.setManaged(false);
+
+        StackPane container = new StackPane(backdropLayer, shell);
+        container.setPadding(Insets.EMPTY);
         container.setAlignment(Pos.TOP_CENTER);
+        StackPane.setMargin(shell, new Insets(26));
 
         field.addEventFilter(KeyEvent.KEY_PRESSED, this::onKeyPressed);
 
@@ -293,20 +376,26 @@ public final class Overlay {
     private static Region magnifier() {
         Canvas canvas = new Canvas(20, 20);
         GraphicsContext gc = canvas.getGraphicsContext2D();
-        gc.setStroke(Color.web("#8b95a5"));
-        gc.setLineWidth(1.8);
+        gc.setStroke(Color.web("#9ba1a9"));
+        gc.setLineWidth(1.7);
         gc.strokeOval(2.5, 2.5, 11, 11);
         gc.strokeLine(12.5, 12.5, 17.5, 17.5);
 
         StackPane wrapper = new StackPane(canvas);
         wrapper.setMinWidth(20);
+        wrapper.setMaxWidth(20);
         return wrapper;
     }
 
-    private static Label emptyState() {
-        Label label = new Label("No matches");
-        label.getStyleClass().add("empty");
-        return label;
+    private static VBox emptyState() {
+        Label title = new Label("No results");
+        title.getStyleClass().add("empty");
+        Label hint = new Label("Try an app name, a file, or start with “llm” to ask.");
+        hint.getStyleClass().add("empty-hint");
+        VBox box = new VBox(2, title, hint);
+        box.setAlignment(Pos.CENTER);
+        box.setPadding(new Insets(18, 0, 10, 0));
+        return box;
     }
 
     private void onKeyPressed(KeyEvent event) {
@@ -336,7 +425,19 @@ public final class Overlay {
                     // Alt+Tab is the Windows task switcher combo; never consume it here.
                     break;
                 }
-                move(event.isShiftDown() ? -1 : 1);
+                if (event.isControlDown()) {
+                    // Ctrl+Tab toggles preview
+                    if (preview.isShowing()) {
+                        preview.hide();
+                    } else {
+                        Hit hit = list.getSelectionModel().getSelectedItem();
+                        if (hit != null) {
+                            preview.showPreview(hit);
+                        }
+                    }
+                } else {
+                    move(event.isShiftDown() ? -1 : 1);
+                }
                 event.consume();
             }
             case ENTER -> {
@@ -512,11 +613,29 @@ public final class Overlay {
         List<Hit> hits = engine.search(field.getText());
         int previous = list.getSelectionModel().getSelectedIndex();
 
+        // Show suggestions when there are no results
+        boolean hasResults = !hits.isEmpty();
+        if (hasResults) {
+            hideSuggestions();
+            updateSuggestionsVisibility(false);
+        } else {
+            showSuggestions();
+            updateSuggestionsVisibility(true);
+        }
+
         list.getItems().setAll(hits);
         if (!hits.isEmpty()) {
             int target = resetSelection ? 0 : Math.max(0, Math.min(previous, hits.size() - 1));
             list.getSelectionModel().select(target);
             list.scrollTo(target);
+
+            // Update preview if showing
+            if (preview.isShowing()) {
+                Hit hit = list.getSelectionModel().getSelectedItem();
+                if (hit != null) {
+                    preview.showPreview(hit);
+                }
+            }
         }
 
         StringBuilder status = new StringBuilder();
@@ -537,6 +656,34 @@ public final class Overlay {
         }
         footerRight.setText(status.toString());
         resize();
+    }
+
+    private void showSuggestions() {
+        String query = field.getText();
+        if (query == null || query.isEmpty()) {
+            suggestionsList.getItems().setAll(QueryCompletions.suggest(""));
+        } else {
+            suggestionsList.getItems().setAll(QueryCompletions.suggest(query));
+        }
+        suggestionsList.getSelectionModel().select(0);
+    }
+
+    private void hideSuggestions() {
+        suggestionsList.getItems().clear();
+    }
+
+    private void updateSuggestionsVisibility(boolean show) {
+        suggestionsList.setVisible(show);
+        suggestionsList.setManaged(show);
+    }
+
+    private void acceptSuggestion() {
+        QueryCompletions.Completion selected = suggestionsList.getSelectionModel().getSelectedItem();
+        if (selected != null) {
+            field.setText(selected.suggestion());
+            hideSuggestions();
+            refresh(true);
+        }
     }
 
     public void refreshIfVisible() {
@@ -564,7 +711,7 @@ public final class Overlay {
             return;
         }
         int rows = Math.min(list.getItems().size(), MAX_VISIBLE_ROWS);
-        double height = rows == 0 ? 56 : rows * ROW_HEIGHT + 4;
+        double height = rows == 0 ? 60 : rows * ROW_HEIGHT + 4;
 
         list.setMinHeight(height);
         list.setPrefHeight(height);
@@ -579,6 +726,72 @@ public final class Overlay {
         Rectangle2D bounds = activeScreen().getVisualBounds();
         centerHorizontally(bounds);
         positionVertically(bounds);
+        syncBackdrop();
+    }
+
+    /** Blurs and blits the desktop underneath the panel, clipped to the shell's radius. */
+    private void captureBackdrop() {
+        Rectangle2D screen = activeScreen().getBounds();
+        try {
+            if (robot == null) {
+                robot = new Robot();
+            }
+            BufferedImage shot = robot.createScreenCapture(new java.awt.Rectangle(
+                    (int) Math.round(screen.getMinX()),
+                    (int) Math.round(screen.getMinY()),
+                    (int) Math.round(screen.getWidth()),
+                    (int) Math.round(screen.getHeight())));
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            ImageIO.write(shot, "png", png);
+            backdrop.setImage(new Image(new ByteArrayInputStream(png.toByteArray())));
+            backdrop.setVisible(true);
+        } catch (Throwable e) {
+            // Headless, a locked desktop or a denied capture: the shell's own translucent
+            // fill is still a usable glass surface.
+            backdrop.setImage(null);
+            backdrop.setVisible(false);
+        }
+    }
+
+    /** Keeps the blurred screenshot aligned with the desktop as the panel moves and grows. */
+    private void syncBackdrop() {
+        if (root != null) {
+            root.applyCss();
+            root.layout();
+        }
+        Bounds shellBounds = shell.getBoundsInParent();
+        if (root != null) {
+            // The clipped layer is unmanaged, so it is sized by hand to the scene.
+            backdropLayer.resizeRelocate(0, 0, root.getWidth(), root.getHeight());
+        }
+        if (shellBounds.getWidth() > 0 && shellBounds.getHeight() > 0) {
+            backdropClip.setX(shellBounds.getMinX());
+            backdropClip.setY(shellBounds.getMinY());
+            backdropClip.setWidth(shellBounds.getWidth());
+            backdropClip.setHeight(shellBounds.getHeight());
+            backdropClip.setArcWidth(52);
+            backdropClip.setArcHeight(52);
+        }
+        if (backdrop.getImage() != null && root != null) {
+            // Crop the screenshot to exactly the window's on-screen rect, so the blurred
+            // pixels line up with the desktop behind the card at any size or position.
+            Rectangle2D screen = activeScreen().getBounds();
+            Image image = backdrop.getImage();
+            double scaleX = image.getWidth() / Math.max(1, screen.getWidth());
+            double scaleY = image.getHeight() / Math.max(1, screen.getHeight());
+            double vx = (stage.getX() - screen.getMinX()) * scaleX;
+            double vy = (stage.getY() - screen.getMinY()) * scaleY;
+            double vw = Math.min(image.getWidth() - vx, root.getWidth() * scaleX);
+            double vh = Math.min(image.getHeight() - vy, root.getHeight() * scaleY);
+            if (vw <= 0 || vh <= 0) {
+                return;
+            }
+            backdrop.setViewport(new Rectangle2D(Math.max(0, vx), Math.max(0, vy), vw, vh));
+            backdrop.setFitWidth(root.getWidth());
+            backdrop.setFitHeight(root.getHeight());
+            backdrop.setLayoutX(0);
+            backdrop.setLayoutY(0);
+        }
     }
 
     public void show() {
@@ -595,6 +808,7 @@ public final class Overlay {
 
         field.clear();
         refresh(true);
+        captureBackdrop();
 
         stage.show();
         stage.toFront();
@@ -605,18 +819,28 @@ public final class Overlay {
         field.requestFocus();
         takeForeground();
 
-        // Show animation: fade in + slide up (120ms, cubic-bezier(0.2, 0.8, 0.2, 1))
+        // Show animation: rise out of a soft blur — fade, a short slide and a hair of
+        // scale, on the reference site's quick 0.23/1/0.32/1 curve.
         shell.setOpacity(0);
-        shell.setTranslateY(8);
-        var fade = new FadeTransition(Duration.millis(120), shell);
+        shell.setTranslateY(10);
+        shell.setScaleX(0.985);
+        shell.setScaleY(0.985);
+        var fade = new FadeTransition(Duration.millis(160), shell);
         fade.setFromValue(0);
         fade.setToValue(1);
-        var slide = new TranslateTransition(Duration.millis(120), shell);
-        slide.setFromY(8);
+        var slide = new TranslateTransition(Duration.millis(160), shell);
+        slide.setFromY(10);
         slide.setToY(0);
-        slide.setInterpolator(Interpolator.SPLINE(0.2, 0.8, 0.2, 1));
+        slide.setInterpolator(Interpolator.SPLINE(0.23, 1, 0.32, 1));
+        var grow = new ScaleTransition(Duration.millis(160), shell);
+        grow.setFromX(0.985);
+        grow.setFromY(0.985);
+        grow.setToX(1);
+        grow.setToY(1);
+        grow.setInterpolator(Interpolator.SPLINE(0.23, 1, 0.32, 1));
         fade.play();
         slide.play();
+        grow.play();
 
         startForegroundPoll();
 
@@ -634,13 +858,13 @@ public final class Overlay {
         foregroundPoll.stop();
         awayTicks = 0;
         if (stage.isShowing()) {
-            // Hide animation: fade out + slide up (80ms, ease-out)
-            var fade = new FadeTransition(Duration.millis(80), shell);
+            // Hide animation: fade out + a short lift (110ms).
+            var fade = new FadeTransition(Duration.millis(110), shell);
             fade.setFromValue(1);
             fade.setToValue(0);
-            var slide = new TranslateTransition(Duration.millis(80), shell);
+            var slide = new TranslateTransition(Duration.millis(110), shell);
             slide.setFromY(0);
-            slide.setToY(-4);
+            slide.setToY(-6);
             slide.setInterpolator(Interpolator.EASE_OUT);
             fade.setOnFinished(e -> stage.hide());
             fade.play();
@@ -650,6 +874,7 @@ public final class Overlay {
         // trigger a visible re-layout on the way out.
         closeActions();
         clearError();
+        preview.hide();
     }
 
     /**

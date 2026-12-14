@@ -1,6 +1,8 @@
 package dev.lumen.platform;
 
+import com.sun.jna.Library;
 import com.sun.jna.Native;
+import com.sun.jna.Pointer;
 import com.sun.jna.Structure;
 import com.sun.jna.WString;
 import com.sun.jna.platform.win32.WinDef;
@@ -10,12 +12,16 @@ import com.sun.jna.platform.win32.WinDef.HWND;
 import com.sun.jna.win32.StdCallLibrary;
 import com.sun.jna.win32.W32APIOptions;
 
+import java.util.Arrays;
+import java.util.List;
+
 /**
  * Win32 calls that JNA's platform library does not expose.
  *
  * <p>Kept in one place so the ad-hoc bindings are easy to audit: shell icon extraction
  * ({@code SHGetFileInfo}), icon painting ({@code DrawIconEx}), the minimized-window check
  * ({@code IsIconic}) and session notifications ({@code WTSRegisterSessionNotification}).
+ * Also includes DWM (Desktop Window Manager) APIs for liquid glass/Mica effects.
  */
 public final class Win32Ext {
 
@@ -37,6 +43,8 @@ public final class Win32Ext {
 
         boolean DrawIconEx(HDC dc, int x, int y, HICON icon, int width, int height,
                            int step, WinDef.HBRUSH brush, int flags);
+
+        boolean SetWindowPos(HWND window, HWND after, int x, int y, int cx, int cy, int flags);
     }
 
     interface Shell32Ex extends StdCallLibrary {
@@ -44,6 +52,46 @@ public final class Win32Ext {
 
         WinDef.UINT_PTR SHGetFileInfo(WString path, int attributes, SHFILEINFO info,
                                       int size, int flags);
+    }
+
+    interface DwmApi extends Library {
+        DwmApi INSTANCE = Native.load("dwmapi", DwmApi.class, W32APIOptions.DEFAULT_OPTIONS);
+
+        int DwmExtendFrameIntoClientArea(HWND hwnd, MAWP.ByReference mwp);
+
+        int DwmSetWindowAttribute(HWND hwnd, int attribute, Pointer value, int size);
+    }
+
+    @Structure.FieldOrder({"cxLeftWidth", "cxRightWidth", "cxTopHeight", "cxBottomHeight"})
+    public static class MAWP extends Structure {
+        public int cxLeftWidth;
+        public int cxRightWidth;
+        public int cxTopHeight;
+        public int cxBottomHeight;
+
+        public MAWP() {
+            this.cxLeftWidth = 0;
+            this.cxRightWidth = 0;
+            this.cxTopHeight = -1;
+            this.cxBottomHeight = 0;
+        }
+
+        public MAWP(int left, int right, int top, int bottom) {
+            this.cxLeftWidth = left;
+            this.cxRightWidth = right;
+            this.cxTopHeight = top;
+            this.cxBottomHeight = bottom;
+        }
+
+        public static class ByReference extends MAWP implements Structure.ByReference {
+            public ByReference() {
+                super();
+            }
+
+            public ByReference(int left, int right, int top, int bottom) {
+                super(left, right, top, bottom);
+            }
+        }
     }
 
     @Structure.FieldOrder({"hIcon", "iIcon", "dwAttributes", "szDisplayName", "szTypeName"})

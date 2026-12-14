@@ -35,7 +35,7 @@ class SearchBenchmarkTest {
         UsageStore usage = new UsageStore(temp.resolve("usage.json"));
         Config config = new Config();
         SearchEngine engine = new SearchEngine(
-                List.of(new IndexProvider(store, usage, config)), config);
+                List.of(new IndexProvider(store, usage, config)), config, usage);
 
         for (String query : List.of("c", "chr", "chrome", "report", "quarterly report",
                 "vsc", "ext:pdf", "in:documents report", "apps chrome")) {

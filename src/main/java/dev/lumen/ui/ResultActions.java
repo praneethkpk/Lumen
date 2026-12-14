@@ -127,6 +127,8 @@ final class ResultActions {
             }
             case TERMINAL -> actions.add(new ActionMenu.Action("Open terminal", "Enter",
                     () -> target.openTerminal(item.title())));
+            case AI -> actions.add(new ActionMenu.Action("Copy answer", "Enter",
+                    () -> target.copy(item.path())));
         }
         return actions;
     }

@@ -1,0 +1,259 @@
+package dev.lumen.ui;
+
+import dev.lumen.core.Hit;
+import dev.lumen.core.IndexItem;
+import dev.lumen.core.ItemKind;
+import javafx.animation.FadeTransition;
+import javafx.animation.TranslateTransition;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextArea;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.scene.text.Font;
+import javafx.util.Duration;
+
+import java.awt.Desktop;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Optional;
+
+/**
+ * Preview pane for search results - shows file content, window info, etc.
+ * Activated with Ctrl+P or Tab when result is selected.
+ */
+public final class ResultPreview {
+
+    private final VBox container = new VBox();
+    private final HBox header = new HBox(12);
+    private final Label titleLabel = new Label();
+    private final Label subtitleLabel = new Label();
+    private final ScrollPane contentScroll = new ScrollPane();
+    private final TextArea contentArea = new TextArea();
+    private final Region divider = new Region();
+
+    private boolean showing = false;
+
+    public ResultPreview() {
+        setupUI();
+    }
+
+    private void setupUI() {
+        container.getStyleClass().add("result-preview");
+        container.setMinWidth(0);
+        container.setMaxWidth(380);
+        container.setPrefWidth(380);
+        container.setFillWidth(false);
+
+        divider.getStyleClass().add("preview-divider");
+        divider.setMinWidth(1);
+        divider.setMaxWidth(1);
+        divider.setMinHeight(1);
+        divider.setMaxHeight(1);
+        HBox.setHgrow(container, Priority.ALWAYS);
+
+        // Header
+        header.getStyleClass().add("preview-header");
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.setPadding(new Insets(10, 14, 10, 14));
+
+        titleLabel.getStyleClass().add("preview-title");
+        titleLabel.setWrapText(true);
+        titleLabel.setMaxWidth(280);
+
+        subtitleLabel.getStyleClass().add("preview-subtitle");
+        subtitleLabel.setWrapText(true);
+        subtitleLabel.setMaxWidth(280);
+
+        VBox headerText = new VBox(2, titleLabel, subtitleLabel);
+        headerText.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(headerText, Priority.ALWAYS);
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        header.getChildren().addAll(headerText, spacer);
+
+        // Content area
+        contentArea.getStyleClass().add("preview-content");
+        contentArea.setEditable(false);
+        contentArea.setWrapText(true);
+        contentArea.setFocusTraversable(false);
+        contentArea.setFont(Font.font("Cascadia Mono", 11));
+        contentArea.setPrefHeight(200);
+        contentArea.setMaxHeight(300);
+
+        contentScroll.getStyleClass().add("preview-scroll");
+        contentScroll.setContent(contentArea);
+        contentScroll.setFitToWidth(true);
+        contentScroll.setPrefViewportWidth(336);
+        contentScroll.setMinHeight(0);
+        contentScroll.setMaxHeight(300);
+        VBox.setVgrow(contentScroll, Priority.ALWAYS);
+
+        container.getChildren().addAll(header, contentScroll);
+        container.setManaged(false);
+        container.setVisible(false);
+    }
+
+    public VBox getContainer() {
+        return container;
+    }
+
+    public void showPreview(Hit hit) {
+        if (hit == null) {
+            hide();
+            return;
+        }
+
+        IndexItem item = hit.item();
+        titleLabel.setText(item.title());
+        subtitleLabel.setText(item.subtitle());
+
+        String preview = generatePreview(item);
+        contentArea.setText(preview);
+
+        if (!showing) {
+            container.setManaged(true);
+            container.setVisible(true);
+            showing = true;
+
+            // Animate in
+            container.setOpacity(0);
+            container.setTranslateX(-20);
+            var fade = new FadeTransition(Duration.millis(120), container);
+            fade.setFromValue(0);
+            fade.setToValue(1);
+            var slide = new TranslateTransition(Duration.millis(120), container);
+            slide.setFromX(-20);
+            slide.setToX(0);
+            fade.play();
+            slide.play();
+        }
+    }
+
+    public void hide() {
+        if (showing) {
+            container.setManaged(false);
+            container.setVisible(false);
+            showing = false;
+        }
+    }
+
+    public boolean isShowing() {
+        return showing;
+    }
+
+    private String generatePreview(IndexItem item) {
+        return switch (item.kind()) {
+            case FILE, FOLDER -> generateFilePreview(item.path());
+            case APP -> generateAppPreview(item);
+            case WINDOW -> generateWindowPreview(item);
+            case CLIPBOARD -> generateClipboardPreview(item);
+            case CALC -> generateCalcPreview(item);
+            case WEB -> "Web search: " + item.path();
+            case COMMAND -> "Command: " + item.title();
+            case TERMINAL -> "Terminal: " + item.title();
+            default -> "No preview available";
+        };
+    }
+
+    private String generateFilePreview(String pathStr) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            Path path = Paths.get(pathStr);
+            if (!Files.exists(path)) {
+                return "File not found: " + pathStr;
+            }
+
+            sb.append("Path: ").append(pathStr).append("\n\n");
+
+            if (Files.isDirectory(path)) {
+                sb.append("[Folder]");
+                try (var stream = Files.list(path)) {
+                    stream.limit(10).forEach(p -> {
+                        sb.append("\n  ").append(p.getFileName());
+                    });
+                }
+                return sb.toString();
+            }
+
+            sb.append("Size: ").append(formatSize(Files.size(path))).append("\n");
+
+            Instant modified = Files.getLastModifiedTime(path).toInstant();
+            sb.append("Modified: ").append(modified.atZone(ZoneId.systemDefault())
+                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))).append("\n\n");
+
+            // Try to read text content
+            String content = Files.readString(path);
+            if (!content.isEmpty()) {
+                // Show first 500 chars
+                String preview = content.substring(0, Math.min(500, content.length()));
+                sb.append("Content:\n").append(preview);
+                if (content.length() > 500) {
+                    sb.append("...");
+                }
+            } else {
+                sb.append("[Binary or empty file]");
+            }
+
+        } catch (IOException e) {
+            sb.append("Error reading file: ").append(e.getMessage());
+        }
+        return sb.toString();
+    }
+
+    private String generateAppPreview(IndexItem item) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Application: ").append(item.title()).append("\n");
+        sb.append("Target: ").append(item.path()).append("\n");
+        sb.append("\nPress Enter to launch");
+        return sb.toString();
+    }
+
+    private String generateWindowPreview(IndexItem item) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Window: ").append(item.title()).append("\n");
+        sb.append("HWND: ").append(item.path()).append("\n");
+        sb.append("\nPress Enter to switch to this window");
+        return sb.toString();
+    }
+
+    private String generateClipboardPreview(IndexItem item) {
+        String content = item.path();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Clipboard entry\n\n");
+        if (content.length() > 200) {
+            sb.append(content.substring(0, 200)).append("...");
+        } else {
+            sb.append(content);
+        }
+        sb.append("\n\nPress Enter to paste");
+        return sb.toString();
+    }
+
+    private String generateCalcPreview(IndexItem item) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Calculator result\n\n");
+        sb.append(item.title()).append("\n\n");
+        sb.append("Press Enter to copy to clipboard");
+        return sb.toString();
+    }
+
+    private static String formatSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        int exp = (int) (Math.log(bytes) / Math.log(1024));
+        String unit = "KMGTPE".charAt(exp - 1) + "B";
+        return String.format("%.1f %s", bytes / Math.pow(1024, exp), unit);
+    }
+}

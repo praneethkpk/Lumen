@@ -40,15 +40,15 @@ final class ActionMenu extends VBox {
         this.onClose = onClose;
 
         getStyleClass().add("action-menu");
-        setMaxWidth(320);
-        setPrefWidth(320);
-        setMinWidth(320);
+        setMaxWidth(340);
+        setPrefWidth(340);
+        setMinWidth(340);
         setFillWidth(true);
 
         Label header = new Label(title);
         header.getStyleClass().add("action-title");
         header.setMaxWidth(Double.MAX_VALUE);
-        header.setPadding(new Insets(2, 10, 4, 10));
+        header.setPadding(new Insets(2, 8, 6, 8));
 
         list.getStyleClass().add("action-list");
         list.setFocusTraversable(false);
@@ -66,9 +66,9 @@ final class ActionMenu extends VBox {
             }
         });
 
-        Label footer = new Label("↑↓ choose · ↵ run · Esc back");
+        Label footer = new Label("↑↓ choose · ↵ run · esc back");
         footer.getStyleClass().add("action-footer");
-        footer.setPadding(new Insets(4, 10, 2, 10));
+        footer.setPadding(new Insets(6, 8, 2, 8));
 
         getChildren().addAll(header, list, footer);
     }

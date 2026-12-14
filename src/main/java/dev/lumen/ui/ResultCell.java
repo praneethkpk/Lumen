@@ -2,6 +2,7 @@ package dev.lumen.ui;
 
 import dev.lumen.core.Hit;
 import dev.lumen.core.IndexItem;
+import dev.lumen.core.ItemKind;
 import dev.lumen.platform.ShellIcons;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -16,6 +17,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * One result row: icon or kind badge, title, subtitle, and the Enter action.
@@ -38,13 +40,15 @@ public final class ResultCell extends ListCell<Hit> {
     private final Label action = new Label();
     private final VBox text = new VBox(2, title, subtitle);
 
+    private static final ThreadLocal<ItemKind> LAST_KIND = ThreadLocal.withInitial(() -> null);
+
     public ResultCell() {
         getStyleClass().add("result-cell");
 
         badge.getStyleClass().add("badge");
-        badge.setMinSize(30, 30);
-        badge.setPrefSize(30, 30);
-        badge.setMaxSize(30, 30);
+        badge.setMinSize(32, 32);
+        badge.setPrefSize(32, 32);
+        badge.setMaxSize(32, 32);
         badgeGlyph.getStyleClass().add("badge-glyph");
         icon.setFitWidth(ICON_SIZE);
         icon.setFitHeight(ICON_SIZE);
@@ -70,7 +74,7 @@ public final class ResultCell extends ListCell<Hit> {
         HBox.setHgrow(spacer, Priority.NEVER);
 
         root.setAlignment(Pos.CENTER_LEFT);
-        root.setPadding(new Insets(0, 10, 0, 2));
+        root.setPadding(new Insets(0, 12, 0, 4));
         root.getChildren().addAll(badge, text, spacer, action);
 
         setGraphic(root);
@@ -82,6 +86,7 @@ public final class ResultCell extends ListCell<Hit> {
 
         if (empty || hit == null) {
             setGraphic(null);
+            LAST_KIND.set(null);
             return;
         }
 
@@ -96,13 +101,42 @@ public final class ResultCell extends ListCell<Hit> {
         } else {
             showBadge(item);
             ShellIcons.request(item, image -> {
-                // A recycled cell may already be showing a different result.
                 if (getItem() == hit) {
                     showIcon(image);
                 }
             });
         }
-        setGraphic(root);
+
+        ItemKind currentKind = item.kind();
+        ItemKind lastKind = LAST_KIND.get();
+        if (lastKind != null && lastKind != currentKind) {
+            VBox container = new VBox(0);
+            HBox header = createGroupHeader(currentKind, 1);
+            header.getStyleClass().add("result-group-header-wrapper");
+            container.getChildren().addAll(header, root);
+            setGraphic(container);
+        } else {
+            setGraphic(root);
+        }
+        LAST_KIND.set(currentKind);
+    }
+
+    private HBox createGroupHeader(ItemKind kind, int count) {
+        HBox header = new HBox(12);
+        header.getStyleClass().add("result-group-header");
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.setMinHeight(26);
+        header.setPrefHeight(26);
+        Label label = new Label(headerLabel(kind, count));
+        label.getStyleClass().add("result-group-label");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        header.getChildren().addAll(label, spacer);
+        header.setPadding(new Insets(6, 14, 2, 14));
+
+        return header;
     }
 
     private void showIcon(Image image) {
@@ -135,6 +169,7 @@ public final class ResultCell extends ListCell<Hit> {
             case CLIPBOARD -> "⎘";
             case COMMAND -> "⚡";
             case TERMINAL -> "⌘";
+            case AI -> "✦";
         };
     }
 
@@ -147,6 +182,27 @@ public final class ResultCell extends ListCell<Hit> {
             case CLIPBOARD -> "paste";
             case COMMAND -> "run";
             case TERMINAL -> "open";
+            case AI -> "copy";
         };
+    }
+
+    private static String headerLabel(ItemKind kind, int count) {
+        String name;
+        switch (kind) {
+            case APP -> name = "Apps";
+            case FILE -> name = "Files";
+            case FOLDER -> name = "Folders";
+            case WINDOW -> name = "Windows";
+            case WEB -> name = "Web";
+            case CALC -> name = "Calculator";
+            case CLIPBOARD -> name = "Clipboard";
+            case COMMAND -> name = "Commands";
+            case TERMINAL -> name = "Terminals";
+            default -> name = kind.name().toLowerCase(Locale.ROOT);
+        }
+        if (count > 0 && kind != ItemKind.WEB && kind != ItemKind.CALC) {
+            name += " (" + count + ")";
+        }
+        return name;
     }
 }

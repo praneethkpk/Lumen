@@ -57,6 +57,24 @@ public final class Config {
     /** %s is replaced with the URL-encoded query. */
     public String webSearchUrl = "https://www.google.com/search?q=%s";
 
+    /** API key for the AI search endpoint (optional; leave blank for keyless endpoints). */
+    public String freeLLMApiKey = "";
+
+    /** Enable AI search (routes `llm`/`ai`/`chat`/`ask` queries to the configured model). */
+    public boolean enableAISearch = true;
+
+    /**
+     * OpenAI-compatible chat-completions endpoint used by AI search.
+     *
+     * <p>The default is a keyless public endpoint so AI search works out of the box.
+     * Point this at any OpenAI-compatible server (OpenAI, Groq, Ollama, LiteLLM, ...)
+     * and set {@link #freeLLMApiKey} if that server needs a key.
+     */
+    public String aiSearchBaseUrl = "https://text.pollinations.ai/openai";
+
+    /** Model name sent to {@link #aiSearchBaseUrl}. */
+    public String aiSearchModel = "openai";
+
     /** Maximum clipboard history entries to keep. */
     public int maxClipboardHistory = 50;
 
@@ -170,6 +188,12 @@ public final class Config {
         }
         if (customCommands == null) {
             customCommands = new java.util.LinkedHashMap<>();
+        }
+        if (aiSearchBaseUrl == null || aiSearchBaseUrl.isBlank()) {
+            aiSearchBaseUrl = "https://text.pollinations.ai/openai";
+        }
+        if (aiSearchModel == null || aiSearchModel.isBlank()) {
+            aiSearchModel = "openai";
         }
     }
 

@@ -73,7 +73,7 @@ if ($FullRuntime) {
     if (Test-Path $runtime) { Remove-Item $runtime -Recurse -Force }
     Write-Host "Linking a runtime image (JavaFX $fxVersion) with CDS..."
     & $jlink --module-path $jmods `
-        --add-modules javafx.controls,java.desktop,java.logging,java.prefs,jdk.unsupported `
+        --add-modules javafx.controls,java.desktop,java.logging,java.prefs,java.net.http,jdk.crypto.ec,jdk.unsupported `
         --output $runtime `
         --strip-debug --no-header-files --no-man-pages --compress=zip-6 `
         --generate-cds-archive
@@ -104,6 +104,11 @@ if (-not $FullRuntime) {
 
 if ($Console) {
     $jpackageArgs += '--win-console'
+}
+
+$icon = Join-Path (Split-Path $PSScriptRoot -Parent) 'assets\lumen.ico'
+if (Test-Path $icon) {
+    $jpackageArgs += @('--icon', $icon)
 }
 
 & $jpackage @jpackageArgs

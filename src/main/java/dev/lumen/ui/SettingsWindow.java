@@ -14,13 +14,11 @@ import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.*;
-import javafx.scene.text.Font;
+import javafx.scene.image.Image;
 import javafx.stage.Modality;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.Window;
-
-import java.nio.file.Path;
-import java.util.Optional;
 
 /**
  * Settings window for Lumen — live hotkey capture, folder roots, clipboard, commands, and all configuration.
@@ -29,6 +27,10 @@ import java.util.Optional;
  * never has to hand-edit JSON or restart the app to make a change take effect.
  */
 public final class SettingsWindow {
+
+    private static final String TITLE = "Lumen - Settings";
+    private static final int SCENE_WIDTH = 660;
+    private static final int SCENE_HEIGHT = 520;
 
     private final Stage stage;
     private final Stage ownerStage;
@@ -48,58 +50,65 @@ public final class SettingsWindow {
         stage = new Stage();
         stage.initOwner(owner);
         stage.initModality(Modality.WINDOW_MODAL);
-        stage.setTitle("Lumen — Settings");
+        stage.setTitle(TITLE);
         stage.setMinWidth(560);
-        stage.setMinHeight(400);
+        stage.setMinHeight(480);
+        stage.setWidth(SCENE_WIDTH);
+        stage.setHeight(SCENE_HEIGHT);
+        java.net.URL icon = getClass().getResource("/lumen.png");
+        if (icon != null) {
+            stage.getIcons().add(new Image(icon.toExternalForm()));
+        }
 
         buildScene();
     }
 
     private void buildScene() {
-        VBox root = new VBox(12);
-        root.setPadding(new Insets(16));
-        root.setAlignment(Pos.TOP_LEFT);
+        VBox sections = new VBox(10);
+        sections.setPadding(new Insets(2, 2, 8, 2));
+        for (TitledPane pane : java.util.List.of(
+                buildGeneralSection(), buildSearchSection(), buildClipboardSection(),
+                buildCommandsSection(), buildTerminalSection(), buildAppearanceSection())) {
+            pane.setExpanded(true);
+            sections.getChildren().add(pane);
+        }
 
-        // ---- General section ----
-        TitledPane generalPane = buildGeneralSection();
-        root.getChildren().add(generalPane);
+        ScrollPane scroll = new ScrollPane(sections);
+        scroll.getStyleClass().add("settings-scroll");
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.setMinHeight(0);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        sections.prefWidthProperty().bind(scroll.viewportBoundsProperty().map(b -> b.getWidth()));
 
-        // ---- Search section ----
-        TitledPane searchPane = buildSearchSection();
-        root.getChildren().add(searchPane);
-
-        // ---- Clipboard section ----
-        TitledPane clipboardPane = buildClipboardSection();
-        root.getChildren().add(clipboardPane);
-
-        // ---- Commands section ----
-        TitledPane commandsPane = buildCommandsSection();
-        root.getChildren().add(commandsPane);
-
-        // ---- Terminal section ----
-        TitledPane terminalPane = buildTerminalSection();
-        root.getChildren().add(terminalPane);
-
-        // ---- Appearance section ----
-        TitledPane appearancePane = buildAppearanceSection();
-        root.getChildren().add(appearancePane);
-
-        // Buttons at bottom
-        HBox buttonBox = new HBox(12);
-        buttonBox.setAlignment(Pos.BOTTOM_RIGHT);
-        buttonBox.setPadding(new Insets(12, 16, 16, 16));
+        Label headingLabel = new Label("Settings");
+        headingLabel.getStyleClass().add("settings-title");
+        Label subtitleLabel = new Label("Everything applies immediately — no restart.");
+        subtitleLabel.getStyleClass().add("settings-subtitle");
+        VBox heading = new VBox(4, headingLabel, subtitleLabel);
 
         Button applyBtn = new Button("Apply");
         applyBtn.setDefaultButton(true);
         applyBtn.setOnAction(e -> applyChanges());
-
         Button cancelBtn = new Button("Cancel");
         cancelBtn.setOnAction(e -> stage.close());
+        HBox buttonBox = new HBox(12, cancelBtn, applyBtn);
+        buttonBox.setAlignment(Pos.CENTER_RIGHT);
+        buttonBox.setPadding(new Insets(10, 2, 0, 2));
 
-        buttonBox.getChildren().addAll(applyBtn, cancelBtn);
-        root.getChildren().add(buttonBox);
+        BorderPane root = new BorderPane();
+        root.getStyleClass().add("settings-window");
+        root.setPadding(new Insets(18, 18, 16, 18));
+        root.setTop(heading);
+        root.setCenter(scroll);
+        root.setBottom(buttonBox);
+        BorderPane.setMargin(scroll, new Insets(0, 0, 4, 0));
 
-        Scene scene = new Scene(root);
+        Scene scene = new Scene(root, SCENE_WIDTH, SCENE_HEIGHT);
+        java.net.URL css = getClass().getResource("/styles.css");
+        if (css != null) {
+            scene.getStylesheets().add(css.toExternalForm());
+        }
 
         // Live hotkey capture via scene filter - intercepts any key event before it reaches controls
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this::handleKeyEvent);
@@ -202,12 +211,12 @@ public final class SettingsWindow {
     }
 
     private TitledPane buildGeneralSection() {
-        VBox vbox = new VBox(16);
-        vbox.setPadding(new Insets(8, 0, 0, 0));
+        VBox vbox = new VBox(12);
+        vbox.setPadding(new Insets(10, 0, 0, 0));
 
         // Hotkey label and field
-        Label hotkeyLabel = new Label("Hotkey:");
-        hotkeyLabel.setFont(Font.font(14));
+        Label hotkeyLabel = new Label("Hotkey");
+        hotkeyLabel.getStyleClass().add("field-label");
         hotkeyField = new TextField(config.hotkey);
         hotkeyField.setMaxWidth(180);
         hotkeyField.setPrefWidth(180);
@@ -222,13 +231,9 @@ public final class SettingsWindow {
         });
 
         // Live capture hint
-        Label hintLabel = new Label("(Click to capture; Esc to clear)");
-        hintLabel.setStyle("-fx-text-fill: #666;");
-        hintLabel.setFont(Font.font(10));
-
-        // Build the HBox for hotkey
-        HBox hotkeyBox = new HBox(8, hotkeyLabel, hotkeyField, hintLabel);
-        hotkeyBox.setAlignment(Pos.CENTER_LEFT);
+        Label hintLabel = new Label("Click the field, then press a key combination to capture it. Esc clears.");
+        hintLabel.getStyleClass().add("field-hint");
+        hintLabel.setWrapText(true);
 
         // Apply hotkey button
         Button applyHotkeyBtn = new Button("Apply");
@@ -237,15 +242,16 @@ public final class SettingsWindow {
             if (!newSpec.isBlank() && HotkeySpec.isValid(newSpec)) {
                 applyHotkeyNow(newSpec);
             } else {
-                // Invalid or cleared - show error
-                hotkeyField.setStyle("-fx-border-color: #d00;");
-                javafx.animation.PauseTransition clearStyle = new javafx.animation.PauseTransition(javafx.util.Duration.millis(200));
-                clearStyle.setOnFinished(ev -> hotkeyField.setStyle(""));
+                hotkeyField.getStyleClass().add("invalid");
+                javafx.animation.PauseTransition clearStyle = new javafx.animation.PauseTransition(javafx.util.Duration.millis(900));
+                clearStyle.setOnFinished(ev -> hotkeyField.getStyleClass().remove("invalid"));
                 clearStyle.playFromStart();
             }
         });
 
-        vbox.getChildren().addAll(hotkeyBox, applyHotkeyBtn);
+        HBox hotkeyBox = new HBox(10, hotkeyLabel, hotkeyField, applyHotkeyBtn);
+        hotkeyBox.setAlignment(Pos.CENTER_LEFT);
+        vbox.getChildren().addAll(hotkeyBox, hintLabel);
 
         // Show current registration status
         StatusLabel statusLabel = new StatusLabel("Status: " + statusSummary());
@@ -268,20 +274,29 @@ public final class SettingsWindow {
         VBox vbox = new VBox(8);
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
+        CheckBox enableAi = new CheckBox("Enable AI search (use with 'llm', 'ai', 'chat', 'ask')");
+        enableAi.setSelected(config.enableAISearch);
+        enableAi.setOnAction(e -> config.enableAISearch = enableAi.isSelected());
+        Label aiHint = new Label("Any OpenAI-compatible endpoint works — see aiSearchBaseUrl in config.json.");
+        aiHint.getStyleClass().add("field-hint");
+        aiHint.setWrapText(true);
+
         // Roots
-        Label rootsLabel = new Label("Search roots:");
+        Label rootsLabel = new Label("Search roots");
+        rootsLabel.getStyleClass().add("field-label");
         TextArea rootsField = new TextArea(config.roots.toString());
         rootsField.setPrefHeight(80);
         rootsField.setMaxHeight(100);
         rootsField.setWrapText(true);
 
         // Exclusions
-        Label exclLabel = new Label("Excluded dirs (comma-separated):");
+        Label exclLabel = new Label("Excluded dirs");
+        exclLabel.getStyleClass().add("field-label");
         TextField exclField = new TextField(String.join(", ", config.excludedDirs));
         exclField.setPrefWidth(400);
         exclField.setMaxWidth(400);
 
-        vbox.getChildren().addAll(rootsLabel, rootsField, exclLabel, exclField);
+        vbox.getChildren().addAll(enableAi, aiHint, rootsLabel, rootsField, exclLabel, exclField);
 
         return new TitledPane("Search", vbox);
     }
@@ -313,18 +328,18 @@ public final class SettingsWindow {
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
         Label infoLabel = new Label("Custom commands (name → command line). Edit config.json directly for now.");
-        infoLabel.setStyle("-fx-text-fill: #666; -fx-font-size: 11px;");
+        infoLabel.getStyleClass().add("field-hint");
         infoLabel.setWrapText(true);
 
         // Show current custom commands
         if (config.customCommands != null && !config.customCommands.isEmpty()) {
             for (java.util.Map.Entry<String, String> entry : config.customCommands.entrySet()) {
-                HBox cmdRow = new HBox(8);
+                HBox cmdRow = new HBox(12);
                 Label nameLabel = new Label(entry.getKey());
                 nameLabel.setMinWidth(120);
-                nameLabel.setStyle("-fx-font-weight: bold;");
+                nameLabel.getStyleClass().add("cmd-name");
                 Label cmdLabel = new Label(entry.getValue());
-                cmdLabel.setStyle("-fx-text-fill: #888; -fx-font-family: monospace;");
+                cmdLabel.getStyleClass().add("cmd-value");
                 cmdRow.getChildren().addAll(nameLabel, cmdLabel);
                 vbox.getChildren().add(cmdRow);
             }
@@ -340,7 +355,7 @@ public final class SettingsWindow {
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
         Label infoLabel = new Label("Detected terminals: Windows Terminal, cmd, PowerShell, Git Bash, WSL. Type 'term' or 'wt' to see all.");
-        infoLabel.setStyle("-fx-text-fill: #666; -fx-font-size: 11px;");
+        infoLabel.getStyleClass().add("field-hint");
         infoLabel.setWrapText(true);
 
         vbox.getChildren().add(infoLabel);
@@ -410,11 +425,38 @@ public final class SettingsWindow {
         StatusLabel(String text) {
             setText(text);
             setAlignment(Pos.CENTER_RIGHT);
+            getStyleClass().add("field-hint");
         }
     }
 
-    /** Show the settings window, centered over the owner. */
+    /** Show the settings window, centered over the owner (or the screen when it is hidden). */
     public void show() {
+        stage.setOnShown(event -> {
+            double chromeWidth = stage.getWidth() - stage.getScene().getWidth();
+            double chromeHeight = stage.getHeight() - stage.getScene().getHeight();
+            stage.setWidth(SCENE_WIDTH + chromeWidth);
+            stage.setHeight(SCENE_HEIGHT + chromeHeight);
+            centerOnScreen();
+            WindowFocus.applyDarkTitleBar(TITLE);
+            // The native title may not be set yet at OnShown; defer past a pulse so
+            // the title lookup in applyDarkTitleBar can find this window.
+            javafx.application.Platform.runLater(() ->
+                    javafx.application.Platform.runLater(() -> WindowFocus.applyDarkTitleBar(TITLE)));
+            stage.toFront();
+            stage.requestFocus();
+        });
         stage.showAndWait();
+    }
+
+    private void centerOnScreen() {
+        javafx.geometry.Rectangle2D bounds;
+        if (ownerStage != null && ownerStage.isShowing()) {
+            bounds = new javafx.geometry.Rectangle2D(ownerStage.getX(), ownerStage.getY(),
+                    ownerStage.getWidth(), ownerStage.getHeight());
+        } else {
+            bounds = Screen.getPrimary().getVisualBounds();
+        }
+        stage.setX(bounds.getMinX() + Math.max(0, (bounds.getWidth() - stage.getWidth()) / 2));
+        stage.setY(bounds.getMinY() + Math.max(0, (bounds.getHeight() - stage.getHeight()) / 2));
     }
 }

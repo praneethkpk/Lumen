@@ -29,6 +29,32 @@ public final class WindowFocus {
     }
 
     /**
+     * Applies the dark window frame to our own window with the given title, so the settings
+     * dialog does not open with a light title bar above a near-black body.
+     */
+    public static void applyDarkTitleBar(String title) {
+        HWND target = findOwnWindowByTitle(title);
+        if (target == null) {
+            return;
+        }
+        try {
+            com.sun.jna.Memory value = new com.sun.jna.Memory(4);
+            value.setInt(0, 1);
+            int result = Win32Ext.DwmApi.INSTANCE.DwmSetWindowAttribute(target, 20, value, 4);
+            if (result != 0) {
+                // Windows 10 builds before 20H1 only know the undocumented attribute 19.
+                Win32Ext.DwmApi.INSTANCE.DwmSetWindowAttribute(target, 19, value, 4);
+            }
+            // DWM caches the frame; ask it to redraw the non-client area so the change lands.
+            Win32Ext.User32Ex.INSTANCE.SetWindowPos(target, null, 0, 0, 0, 0,
+                    0x0020 /* SWP_FRAMECHANGED */ | 0x0001 /* NOSIZE */ | 0x0002 /* NOMOVE */
+                            | 0x0004 /* NOZORDER */ | 0x0010 /* NOACTIVATE */);
+        } catch (Throwable ignored) {
+            // Cosmetic only; a light title bar is not worth failing the window over.
+        }
+    }
+
+    /**
      * Brings a specific window to the foreground, restoring it first if it is minimized.
      *
      * <p>Used when a search result is an already-running window: switching to it is what the
@@ -89,6 +115,10 @@ public final class WindowFocus {
      * window from another app called "Lumen" can never be mistaken for the overlay.
      */
     private static HWND findOwnWindow() {
+        return findOwnWindowByTitle(WINDOW_TITLE);
+    }
+
+    private static HWND findOwnWindowByTitle(String wanted) {
         final HWND[] result = { null };
         int ownPid = Kernel32.INSTANCE.GetCurrentProcessId();
         try {
@@ -100,7 +130,7 @@ public final class WindowFocus {
                 }
                 char[] buffer = new char[256];
                 int length = User32.INSTANCE.GetWindowText(hwnd, buffer, buffer.length);
-                if (length > 0 && new String(buffer, 0, length).equals(WINDOW_TITLE)) {
+                if (length > 0 && new String(buffer, 0, length).equals(wanted)) {
                     result[0] = hwnd;
                     return false;
                 }
@@ -150,6 +180,31 @@ public final class WindowFocus {
                     == Pointer.nativeValue(foreground.getPointer());
         } catch (RuntimeException e) {
             return false;
+        }
+    }
+
+    /**
+     * Enables liquid glass (Mica) effect on Windows 11+ for the overlay window.
+     *
+     * <p>Uses DwmExtendFrameIntoClientArea with -1 for top height to extend the glass effect
+     * across the entire client area, creating the liquid Apple glass appearance.
+     */
+    public static void enableMica() {
+        HWND hwnd = findOwnWindow();
+        if (hwnd == null) {
+            return;
+        }
+
+        try {
+            Win32Ext.MAWP.ByReference mawa = new Win32Ext.MAWP.ByReference(0, 0, -1, 0);
+            mawa.write();
+
+            int result = Win32Ext.DwmApi.INSTANCE.DwmExtendFrameIntoClientArea(hwnd, mawa);
+            if (result != 0) {
+                // DWM call failed - likely not Windows 11+
+            }
+        } catch (Exception e) {
+            // Mica not available on this Windows version, gracefully fall back
         }
     }
 }

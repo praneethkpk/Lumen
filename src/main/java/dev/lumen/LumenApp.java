@@ -20,6 +20,7 @@ import dev.lumen.providers.Provider;
 import dev.lumen.providers.TerminalProvider;
 import dev.lumen.providers.WebSearchProvider;
 import dev.lumen.providers.WindowProvider;
+import dev.lumen.providers.FreeLLMProvider;
 import dev.lumen.ui.Overlay;
 import dev.lumen.ui.SettingsWindow;
 import dev.lumen.util.Log;
@@ -75,6 +76,8 @@ public final class LumenApp extends Application {
         if (EverythingProvider.isAvailable()) {
             providers.add(new EverythingProvider(config, usage));
         }
+        FreeLLMProvider aiProvider = new FreeLLMProvider(config);
+        providers.add(aiProvider);
         providers.add(new WebSearchProvider(config));
 
         // The hotkey goes live before anything expensive (AWT tray init is the slow one),
@@ -87,11 +90,13 @@ public final class LumenApp extends Application {
         }, this::onHotkeyReady);
         mark("hotkey");
 
-        overlay = new Overlay(stage, new SearchEngine(providers, config), usage, index::size,
+        overlay = new Overlay(stage, new SearchEngine(providers, config, usage), usage, index::size,
                 () -> indexer != null && indexer.isRebuilding(),
                 () -> indexer != null && indexer.isTruncated(),
                 config.hideOnFocusLoss);
         overlay.install();
+        // AI answers arrive on a worker thread; refresh the open overlay when one lands.
+        aiProvider.setOnAnswer(ignored -> Platform.runLater(overlay::refreshIfVisible));
         HotkeyManager.setDisplayChangeListener(overlay::onDisplayChange);
         mark("overlay");
 

@@ -40,7 +40,7 @@ class IndexProviderTest {
         UsageStore usage = new UsageStore(temp.resolve("usage.json"));
         Config config = new Config();
         IndexProvider index = new IndexProvider(store, usage, config);
-        engine = new SearchEngine(List.of(index), config);
+        engine = new SearchEngine(List.of(index), config, usage);
     }
 
     @Test

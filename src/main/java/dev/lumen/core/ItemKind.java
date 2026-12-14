@@ -17,5 +17,7 @@ public enum ItemKind {
     /** A quick action command (lock, sleep, restart, etc.); Enter executes it. */
     COMMAND,
     /** A terminal launcher; Enter opens the terminal. */
-    TERMINAL
+    TERMINAL,
+    /** An AI-generated answer; Enter copies the text. */
+    AI
 }
