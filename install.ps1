@@ -48,19 +48,59 @@ function Format-Size {
     return "{0:N1} GB" -f ($bytes / 1GB)
 }
 
-function Remove-DirRetry {
-    param([string]$Path, [int]$Attempts = 6)
-    for ($i = 0; $i -lt $Attempts; $i++) {
-        if (-not (Test-Path $Path)) { return }
+function Get-File {
+    param([string]$Uri, [string]$OutFile, [long]$ExpectedSize = 0, [int]$Attempts = 3)
+    if ($ExpectedSize -gt 0 -and (Test-Path $OutFile) -and ((Get-Item $OutFile).Length -eq $ExpectedSize)) {
+        Write-Host "Using cached download: $OutFile"
+        return
+    }
+    # curl.exe ships with Windows 10+ and retries/resumes far better than
+    # Invoke-WebRequest, which is the slow, silent fallback.
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    for ($i = 1; $i -le $Attempts; $i++) {
         try {
-            Get-ChildItem $Path -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Attributes = 'Normal' }
-            Remove-Item $Path -Recurse -Force -ErrorAction Stop
-            return
+            if ($curl) {
+                & $curl.Source --location --fail --silent --show-error `
+                    --retry 3 --retry-delay 2 --connect-timeout 30 `
+                    --continue-at - --output $OutFile $Uri
+                if ($LASTEXITCODE -ne 0) { throw "curl exited with $LASTEXITCODE" }
+            } else {
+                $old = $ProgressPreference
+                $ProgressPreference = 'SilentlyContinue'
+                try {
+                    Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing
+                } finally {
+                    $ProgressPreference = $old
+                }
+            }
+            if ((Get-Item $OutFile).Length -gt 0) { return }
+            throw "downloaded file is empty"
         } catch {
-            if ($i -eq $Attempts - 1) { throw }
-            Start-Sleep -Seconds 2
+            Remove-Item $OutFile -Force -ErrorAction SilentlyContinue
+            if ($i -eq $Attempts) { throw "Download failed after $Attempts attempts: $Uri`n$($_.Exception.Message)" }
+            Write-Warning "Download attempt $i failed; retrying..."
+            Start-Sleep -Seconds (2 * $i)
         }
     }
+}
+
+function Remove-DirRetry {
+    param([string]$Path, [int]$Attempts = 4, [switch]$Soft)
+    for ($i = 0; $i -lt $Attempts; $i++) {
+        if (-not (Test-Path $Path)) { return $true }
+        try {
+            Get-ChildItem $Path -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Attributes = 'Normal' }
+            # -Soft keeps deleting everything that is not locked instead of
+            # aborting on the first file another app still has open.
+            $errAction = if ($Soft) { 'SilentlyContinue' } else { 'Stop' }
+            Remove-Item $Path -Recurse -Force -ErrorAction $errAction
+            if (-not (Test-Path $Path)) { return $true }
+        } catch {
+            if (-not $Soft -and $i -eq $Attempts - 1) { throw }
+        }
+        if ($i -lt $Attempts - 1) { Start-Sleep -Seconds 2 }
+    }
+    return (-not (Test-Path $Path))
 }
 
 $repo = "praneethkpk/Lumen"
@@ -89,11 +129,9 @@ foreach ($legacy in @('Programs\LumenApp', 'Programs\Spotlight')) {
     $legacyPath = Join-Path $env:LOCALAPPDATA $legacy
     if (Test-Path $legacyPath) {
         Write-Host "Removing legacy install: $legacyPath"
-        try {
-            Remove-DirRetry $legacyPath
-        } catch {
-            # A locked legacy folder must never abort the install itself.
-            Write-Warning "Could not remove legacy folder $legacyPath (a file may still be in use). Delete it manually later."
+        # A locked legacy folder must never abort the install itself.
+        if (-not (Remove-DirRetry $legacyPath -Soft)) {
+            Write-Warning "Left part of $legacyPath behind - another app has its files open (close editors/terminals there). You can delete it manually later."
         }
     }
 }
@@ -125,7 +163,7 @@ if (-not $downloadPath) {
     if ($msiAsset) {
         $downloadPath = Join-Path $env:TEMP $msiAsset.name
         Write-Host "Downloading $($msiAsset.name) ($(Format-Size $msiAsset.size))..."
-        Invoke-WebRequest -Uri $msiAsset.browser_download_url -OutFile $downloadPath -UseBasicParsing
+        Get-File -Uri $msiAsset.browser_download_url -OutFile $downloadPath -ExpectedSize $msiAsset.size
         Write-Host "Running MSI installer..."
         $proc = Start-Process msiexec.exe -ArgumentList "/i `"$downloadPath`" /qn /norestart" -Wait -PassThru
         if ($proc.ExitCode -ne 0) { throw "msiexec failed with exit code $($proc.ExitCode)" }
@@ -133,7 +171,7 @@ if (-not $downloadPath) {
     } else {
         $downloadPath = Join-Path $env:TEMP $asset.name
         Write-Host "Downloading $($asset.name) ($(Format-Size $asset.size))..."
-        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $downloadPath -UseBasicParsing
+        Get-File -Uri $asset.browser_download_url -OutFile $downloadPath -ExpectedSize $asset.size
     }
 }
 
@@ -144,7 +182,11 @@ if (Test-Path $downloadPath) {
     New-Item -ItemType Directory -Force $staging | Out-Null
     try {
         Expand-Archive -Path $downloadPath -DestinationPath $staging -Force
-        $exeFound = Get-ChildItem $staging -Recurse -Filter 'Lumen.exe' | Select-Object -First 1
+        # Windows PowerShell 5.1's "-Recurse -Filter" combo silently misses files,
+        # so enumerate and match on the name instead.
+        $exeFound = Get-ChildItem $staging -Recurse -File |
+            Where-Object { $_.Name -eq 'Lumen.exe' } |
+            Select-Object -First 1
         if (-not $exeFound) { throw "Lumen.exe not found inside $downloadPath" }
         $source = $exeFound.Directory.FullName
         if (Test-Path $target) { Remove-DirRetry $target }
