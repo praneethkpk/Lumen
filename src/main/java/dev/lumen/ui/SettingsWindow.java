@@ -30,8 +30,8 @@ import javafx.stage.Window;
 public final class SettingsWindow {
 
     private static final String TITLE = "Lumen - Settings";
-    private static final int SCENE_WIDTH = 660;
-    private static final int SCENE_HEIGHT = 520;
+    private static final int SCENE_WIDTH = 796;
+    private static final int SCENE_HEIGHT = 566;
 
     private final Stage stage;
     private final Stage ownerStage;
@@ -41,7 +41,17 @@ public final class SettingsWindow {
     private final UsageStore usageStore;
     private boolean capturingHotkey = false;
     private TextField hotkeyField;
-    private Runnable settingsOverlayCallback = null;
+    private Runnable settingsOverlayCallback = () -> {};
+    private Runnable appearanceChanged = () -> {};
+    private TextArea rootsField;
+    private TextField exclField;
+
+    public void onSettingsChanged(Runnable appearanceChanged, Runnable toggle) {
+        this.appearanceChanged = appearanceChanged;
+        this.settingsOverlayCallback = toggle;
+    }
+
+    Scene scene() { return stage.getScene(); }
 
     public SettingsWindow(Stage owner, Config config, IndexStore indexStore, UsageStore usageStore, ClipboardProvider clipboard) {
         this.clipboard = clipboard;
@@ -67,46 +77,60 @@ public final class SettingsWindow {
     }
 
     private void buildScene() {
-        VBox sections = new VBox(10);
-        sections.setPadding(new Insets(2, 2, 8, 2));
-        for (TitledPane pane : java.util.List.of(
-                buildGeneralSection(), buildSearchSection(), buildClipboardSection(),
-                buildCommandsSection(), buildTerminalSection(), buildAppearanceSection())) {
-            pane.setExpanded(true);
-            sections.getChildren().add(pane);
-        }
+        BorderPane root = new BorderPane();
+        root.getStyleClass().add("settings-window");
+        Theme.apply(root, config.theme);
+        Label brand = new Label("Lumen");
+        brand.getStyleClass().add("brand");
+        Label caption = new Label("Settings");
+        caption.getStyleClass().add("field-hint");
+        VBox sidebar = new VBox(5, new VBox(2, brand, caption));
+        sidebar.getStyleClass().add("sidebar");
+        sidebar.setPrefWidth(178);
+        VBox.setMargin(sidebar.getChildren().getFirst(), new Insets(0, 10, 22, 10));
+        root.setLeft(sidebar);
 
-        ScrollPane scroll = new ScrollPane(sections);
+        Label heading = new Label();
+        heading.getStyleClass().add("settings-title");
+        ScrollPane scroll = new ScrollPane();
         scroll.getStyleClass().add("settings-scroll");
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.setMinHeight(0);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        sections.prefWidthProperty().bind(scroll.viewportBoundsProperty().map(b -> b.getWidth()));
-
-        Label headingLabel = new Label("Settings");
-        headingLabel.getStyleClass().add("settings-title");
-        Label subtitleLabel = new Label("Everything applies immediately — no restart.");
-        subtitleLabel.getStyleClass().add("settings-subtitle");
-        VBox heading = new VBox(4, headingLabel, subtitleLabel);
-
-        Button applyBtn = new Button("Apply");
-        applyBtn.setDefaultButton(true);
-        applyBtn.setOnAction(e -> applyChanges());
-        Button cancelBtn = new Button("Cancel");
-        cancelBtn.setOnAction(e -> stage.close());
-        HBox buttonBox = new HBox(12, cancelBtn, applyBtn);
-        buttonBox.setAlignment(Pos.CENTER_RIGHT);
-        buttonBox.setPadding(new Insets(10, 2, 0, 2));
-
-        BorderPane root = new BorderPane();
-        root.getStyleClass().add("settings-window");
-        root.setPadding(new Insets(18, 18, 16, 18));
-        root.setTop(heading);
-        root.setCenter(scroll);
-        root.setBottom(buttonBox);
-        BorderPane.setMargin(scroll, new Insets(0, 0, 4, 0));
-
+        ToggleGroup group = new ToggleGroup();
+        for (TitledPane page : java.util.List.of(buildGeneralSection(), buildAppearanceSection(),
+                buildSearchSection(), buildClipboardSection(), buildCommandsSection(), buildTerminalSection())) {
+            ToggleButton button = new ToggleButton(page.getText());
+            button.setToggleGroup(group);
+            button.setMaxWidth(Double.MAX_VALUE);
+            javafx.scene.Node panel = page.getContent();
+            page.setContent(null);
+            button.setOnAction(e -> {
+                capturingHotkey = false;
+                group.selectToggle(button);
+                heading.setText(page.getText());
+                scroll.setContent(panel);
+                scroll.setVvalue(0);
+            });
+            sidebar.getChildren().add(button);
+            if (group.getSelectedToggle() == null) button.fire();
+        }
+        Label note = new Label("Changes save when you close settings.");
+        note.getStyleClass().add("field-hint");
+        Button done = new Button("Done");
+        done.setDefaultButton(true);
+        done.setCancelButton(true);
+        done.setOnAction(e -> stage.close());
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox bar = new HBox(8, note, gap, done);
+        bar.setAlignment(Pos.CENTER_LEFT);
+        VBox page = new VBox(18, heading, scroll, bar);
+        page.setMinWidth(0);
+        page.setPadding(new Insets(28));
+        root.setCenter(page);
+        stage.setOnHidden(e -> applyChanges());
         Scene scene = new Scene(root, SCENE_WIDTH, SCENE_HEIGHT);
         java.net.URL css = getClass().getResource("/styles.css");
         if (css != null) {
@@ -129,7 +153,7 @@ public final class SettingsWindow {
         }
 
         // Check if this is a hotkey-like combination (modifier + key)
-        boolean isModifierPressed = e.isAltDown() || e.isControlDown() || e.isShortcutDown() || e.isShiftDown();
+        boolean isModifierPressed = e.isAltDown() || e.isControlDown() || e.isMetaDown() || e.isShiftDown();
         boolean isKeyCode = e.getCode() != KeyCode.UNDEFINED;
 
         if (isModifierPressed && isKeyCode) {
@@ -158,7 +182,7 @@ public final class SettingsWindow {
         if (e.isControlDown()) sb.append("CTRL+");
         if (e.isAltDown()) sb.append("ALT+");
         if (e.isShiftDown()) sb.append("SHIFT+");
-        if (e.isShortcutDown()) sb.append("WIN+");
+        if (e.isMetaDown()) sb.append("WIN+");
 
         String keyName = switch (e.getCode()) {
             case KeyCode.SPACE -> "SPACE";
@@ -258,7 +282,22 @@ public final class SettingsWindow {
 
         // Show current registration status
         StatusLabel statusLabel = new StatusLabel("Status: " + statusSummary());
-        vbox.getChildren().add(statusLabel);
+        statusLabel.setWrapText(true);
+        Label shortcuts = new Label("Keyboard shortcuts");
+        shortcuts.getStyleClass().add("field-label");
+        VBox.setMargin(shortcuts, new Insets(14, 0, 0, 0));
+        vbox.getChildren().addAll(statusLabel, shortcuts);
+        for (String[] pair : new String[][]{{"Choose search category", "Ctrl 1–6"},
+                {"Show or hide preview", "Ctrl Tab"}, {"Show actions", "Ctrl K"},
+                {"Reveal in Explorer", "Ctrl Enter"}, {"Open settings", "Ctrl ,"}}) {
+            Label keys = new Label(pair[1]);
+            keys.getStyleClass().add("kbd");
+            Region gap = new Region();
+            HBox.setHgrow(gap, Priority.ALWAYS);
+            HBox row = new HBox(new Label(pair[0]), gap, keys);
+            row.setAlignment(Pos.CENTER_LEFT);
+            vbox.getChildren().add(row);
+        }
 
         return new TitledPane("General", vbox);
     }
@@ -337,17 +376,17 @@ public final class SettingsWindow {
         aiHint.setWrapText(true);
 
         // Roots
-        Label rootsLabel = new Label("Search roots");
+        Label rootsLabel = new Label("Search folders · one per line · restart to reindex");
         rootsLabel.getStyleClass().add("field-label");
-        TextArea rootsField = new TextArea(config.roots.toString());
+        rootsField = new TextArea(String.join("\n", config.roots));
         rootsField.setPrefHeight(80);
         rootsField.setMaxHeight(100);
         rootsField.setWrapText(true);
 
         // Exclusions
-        Label exclLabel = new Label("Excluded dirs");
+        Label exclLabel = new Label("Excluded folders · separated by commas");
         exclLabel.getStyleClass().add("field-label");
-        TextField exclField = new TextField(String.join(", ", config.excludedDirs));
+        exclField = new TextField(String.join(", ", config.excludedDirs));
         exclField.setPrefWidth(400);
         exclField.setMaxWidth(400);
 
@@ -430,7 +469,7 @@ public final class SettingsWindow {
         VBox vbox = new VBox(8);
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
-        Label infoLabel = new Label("Detected terminals: Windows Terminal, cmd, PowerShell, Git Bash, WSL. Type 'term' or 'wt' to see all.");
+        Label infoLabel = new Label("Type term to browse installed shells. Try term cmd or term powershell.");
         infoLabel.getStyleClass().add("field-hint");
         infoLabel.setWrapText(true);
 
@@ -443,10 +482,25 @@ public final class SettingsWindow {
         VBox vbox = new VBox(8);
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
-        // Theme toggle
-        CheckBox darkTheme = new CheckBox("Dark mode");
-        darkTheme.setSelected(false); // TODO: read from config later
-        darkTheme.setOnAction(e -> System.out.println("Theme toggle: " + darkTheme.isSelected()));
+        Label themeLabel = new Label("Color theme");
+        themeLabel.getStyleClass().add("field-label");
+        ComboBox<String> themes = new ComboBox<>();
+        themes.getItems().addAll("Dark", "Light", "System");
+        themes.setValue(config.theme);
+        themes.setOnAction(e -> {
+            config.theme = themes.getValue();
+            Theme.apply(stage.getScene().getRoot(), config.theme);
+            appearanceChanged.run();
+        });
+        CheckBox compact = new CheckBox("Open with just the search bar");
+        compact.setSelected(config.compactMode);
+        compact.setOnAction(e -> {
+            config.compactMode = compact.isSelected();
+            appearanceChanged.run();
+        });
+        Label explanation = new Label("Start typing to see results, or press ↓ to browse quick access.");
+        explanation.setWrapText(true);
+        explanation.getStyleClass().add("field-hint");
 
         // Result count
         Label maxResultsLabel = new Label("Max results:");
@@ -456,7 +510,7 @@ public final class SettingsWindow {
             System.out.println("Max results set to: " + val);
         });
 
-        vbox.getChildren().addAll(darkTheme, maxResultsLabel, maxResultsSpinner);
+        vbox.getChildren().addAll(themeLabel, themes, compact, explanation, maxResultsLabel, maxResultsSpinner);
 
         return new TitledPane("Appearance", vbox);
     }
@@ -468,7 +522,7 @@ public final class SettingsWindow {
 
         // Reinstall the hotkey with the new combination
         HotkeyManager.uninstall();
-        HotkeyManager.install(newSpec, this::hideSettingsOnHotkey, label -> {
+        HotkeyManager.install(newSpec, settingsOverlayCallback, label -> {
             // label is the effective key combo, or null if nothing available
             if (label != null) {
                 TrayManager.notify("Hotkey set", "Using " + label + " to open Lumen");
@@ -484,16 +538,13 @@ public final class SettingsWindow {
         });
     }
 
-    private void hideSettingsOnHotkey() {
-        if (ownerStage != null && ownerStage.isShowing()) {
-            ownerStage.hide();
-        }
-    }
-
     private void applyChanges() {
-        // Save config to disk
+        capturingHotkey = false;
+        config.roots = rootsField.getText().lines().map(String::strip).filter(t -> !t.isEmpty()).toList();
+        config.excludedDirs = java.util.Arrays.stream(exclField.getText().split(","))
+                .map(String::strip).filter(t -> !t.isEmpty()).toList();
         config.save();
-        stage.close();
+        appearanceChanged.run();
     }
 
     /** Simple status label that right-aligns its text. */
@@ -507,6 +558,8 @@ public final class SettingsWindow {
 
     /** Show the settings window, centered over the owner (or the screen when it is hidden). */
     public void show() {
+        if (stage.isShowing()) { stage.toFront(); return; }
+        Theme.apply(stage.getScene().getRoot(), config.theme);
         stage.setOnShown(event -> {
             double chromeWidth = stage.getWidth() - stage.getScene().getWidth();
             double chromeHeight = stage.getHeight() - stage.getScene().getHeight();
@@ -532,6 +585,8 @@ public final class SettingsWindow {
         } else {
             bounds = Screen.getPrimary().getVisualBounds();
         }
+        stage.setWidth(Math.min(stage.getWidth(), bounds.getWidth()));
+        stage.setHeight(Math.min(stage.getHeight(), bounds.getHeight()));
         stage.setX(bounds.getMinX() + Math.max(0, (bounds.getWidth() - stage.getWidth()) / 2));
         stage.setY(bounds.getMinY() + Math.max(0, (bounds.getHeight() - stage.getHeight()) / 2));
     }

@@ -2,19 +2,15 @@ package dev.lumen.ui;
 
 import dev.lumen.core.Hit;
 import dev.lumen.core.IndexItem;
-import javafx.animation.FadeTransition;
-import javafx.animation.TranslateTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.text.Font;
-import javafx.util.Duration;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -34,7 +30,6 @@ public final class ResultPreview {
     private final HBox header = new HBox(12);
     private final Label titleLabel = new Label();
     private final Label subtitleLabel = new Label();
-    private final ScrollPane contentScroll = new ScrollPane();
     private final TextArea contentArea = new TextArea();
     private final Region divider = new Region();
 
@@ -48,8 +43,9 @@ public final class ResultPreview {
         container.getStyleClass().add("result-preview");
         container.setMinWidth(0);
         container.setMaxWidth(380);
-        container.setPrefWidth(380);
-        container.setFillWidth(false);
+        container.setPrefWidth(320);
+        container.setMaxHeight(365);
+        container.setFillWidth(true);
 
         divider.getStyleClass().add("preview-divider");
         divider.setMinWidth(1);
@@ -64,11 +60,11 @@ public final class ResultPreview {
         header.setPadding(new Insets(10, 14, 10, 14));
 
         titleLabel.getStyleClass().add("preview-title");
-        titleLabel.setWrapText(true);
+        titleLabel.setWrapText(false);
         titleLabel.setMaxWidth(280);
 
         subtitleLabel.getStyleClass().add("preview-subtitle");
-        subtitleLabel.setWrapText(true);
+        subtitleLabel.setWrapText(false);
         subtitleLabel.setMaxWidth(280);
 
         VBox headerText = new VBox(2, titleLabel, subtitleLabel);
@@ -89,15 +85,15 @@ public final class ResultPreview {
         contentArea.setPrefHeight(200);
         contentArea.setMaxHeight(300);
 
-        contentScroll.getStyleClass().add("preview-scroll");
-        contentScroll.setContent(contentArea);
-        contentScroll.setFitToWidth(true);
-        contentScroll.setPrefViewportWidth(336);
-        contentScroll.setMinHeight(0);
-        contentScroll.setMaxHeight(300);
-        VBox.setVgrow(contentScroll, Priority.ALWAYS);
-
-        container.getChildren().addAll(header, contentScroll);
+        thumbnail.setFitWidth(262);
+        thumbnail.setFitHeight(128);
+        thumbnail.setPreserveRatio(true);
+        thumbnail.setManaged(false);
+        thumbnail.setVisible(false);
+        contentArea.setMinHeight(54);
+        contentArea.setPrefHeight(185);
+        VBox.setVgrow(contentArea, Priority.ALWAYS);
+        container.getChildren().addAll(header, thumbnail, contentArea);
         container.setManaged(false);
         container.setVisible(false);
     }
@@ -106,11 +102,31 @@ public final class ResultPreview {
         return container;
     }
 
+    private final javafx.scene.image.ImageView thumbnail = new javafx.scene.image.ImageView();
+
+    private static javafx.scene.image.Image thumbnail(IndexItem item) {
+        if (item.kind() != dev.lumen.core.ItemKind.FILE ||
+                !item.path().toLowerCase(java.util.Locale.ROOT).matches(".*\\.(png|jpe?g|bmp)$")) return null;
+        try {
+            Path file = Path.of(item.path());
+            if (!Files.isRegularFile(file) || Files.size(file) > 12_000_000) return null;
+            try (var input = Files.newInputStream(file)) {
+                var image = new javafx.scene.image.Image(input, 524, 256, true, true);
+                return image.isError() ? null : image;
+            }
+        } catch (IOException | RuntimeException ex) {
+            return null;
+        }
+    }
+
     private Thread pending;
     private long generation;
 
     private void cancelPending() {
         generation++;
+        thumbnail.setImage(null);
+        thumbnail.setVisible(false);
+        thumbnail.setManaged(false);
         if (pending != null) pending.interrupt();
         pending = null;
     }
@@ -136,9 +152,14 @@ public final class ResultPreview {
                 result = "Preview unavailable";
             }
             String text = result;
+            var image = thumbnail(item);
             if (!Thread.currentThread().isInterrupted()) {
                 javafx.application.Platform.runLater(() -> {
-                    if (generation == request) contentArea.setText(text);
+                    if (generation != request) return;
+                    thumbnail.setImage(image);
+                    thumbnail.setManaged(image != null);
+                    thumbnail.setVisible(image != null);
+                    contentArea.setText(text);
                 });
             }
         });
@@ -148,17 +169,6 @@ public final class ResultPreview {
             container.setVisible(true);
             showing = true;
 
-            // Animate in
-            container.setOpacity(0);
-            container.setTranslateX(-20);
-            var fade = new FadeTransition(Duration.millis(120), container);
-            fade.setFromValue(0);
-            fade.setToValue(1);
-            var slide = new TranslateTransition(Duration.millis(120), container);
-            slide.setFromX(-20);
-            slide.setToX(0);
-            fade.play();
-            slide.play();
         }
     }
 

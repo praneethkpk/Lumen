@@ -37,7 +37,10 @@ public final class Config {
     public int maxDepth = 8;
 
     /** Maximum number of rows shown in the overlay. */
-    public int maxResults = 40;
+    public volatile int maxResults = 40;
+
+    public String theme = "Dark";
+    public boolean compactMode = false;
 
     /** When true the overlay opens once at startup so a fresh install is obviously working. */
     public boolean showOnStartup = false;
@@ -198,6 +201,7 @@ public final class Config {
     }
 
     private void sanitize() {
+        if (theme == null || !List.of("Dark", "Light", "System").contains(theme)) theme = "Dark";
         if (hotkey == null || hotkey.isBlank()) {
             hotkey = "ALT+SPACE";
         }

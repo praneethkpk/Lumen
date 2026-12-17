@@ -68,7 +68,7 @@ public final class IndexProvider implements Provider {
 
     @Override
     public List<String> aliases() {
-        return List.of("apps", "app", "files", "file", "folders", "folder", "dir", "dirs", "recent", "last");
+        return List.of("apps", "app", "files", "file", "files-only", "folders", "folder", "dir", "dirs", "recent", "last");
     }
 
     @Override
@@ -76,6 +76,7 @@ public final class IndexProvider implements Provider {
         return switch (SearchText.normalize(alias)) {
             case "apps", "app" -> Set.of(ItemKind.APP);
             case "files", "file" -> Set.of(ItemKind.FILE, ItemKind.FOLDER);
+            case "files-only" -> Set.of(ItemKind.FILE);
             case "folders", "folder", "dir", "dirs" -> Set.of(ItemKind.FOLDER);
             case "recent", "last" -> Set.of(ItemKind.APP, ItemKind.FILE, ItemKind.FOLDER);
             default -> Set.of();
@@ -191,17 +192,28 @@ public final class IndexProvider implements Provider {
         return total;
     }
 
-    /** Empty query: recently and frequently used apps, then the rest alphabetically. */
+    /** Empty query: pinned items, recent items, then remaining apps alphabetically. */
     @Override
     public List<Hit> initial() {
-        List<IndexEntry> apps = new ArrayList<>(store.snapshot().apps());
+        SearchSnapshot snapshot = store.snapshot();
+        List<IndexEntry> apps = new ArrayList<>(snapshot.apps());
+        BitSet boosts = boostedBlocks(snapshot);
+        for (int i = boosts.nextSetBit(0); i >= 0; i = boosts.nextSetBit(i + 1)) {
+            var block = snapshot.blocks().get(i);
+            for (int row = block.start(); row < block.end(); row++) {
+                var entry = snapshot.entries().get(row);
+                if (entry.item().kind() != ItemKind.APP && usage.boostNormalized(entry.pathLower()) > 0) {
+                    apps.add(entry);
+                }
+            }
+        }
         apps.sort(Comparator
                 .comparingInt((IndexEntry e) -> usage.isPinnedNormalized(e.pathLower()) ? 0 : 1)
                 .thenComparing((IndexEntry a, IndexEntry b) -> Long.compare(
                         usage.lastUsedNormalized(b.pathLower()), usage.lastUsedNormalized(a.pathLower())))
                 .thenComparing(e -> e.nameLower()));
 
-        int limit = Math.min(8, apps.size());
+        int limit = Math.min(Math.min(8, config.maxResults), apps.size());
         List<Hit> hits = new ArrayList<>(limit);
         for (int i = 0; i < limit; i++) {
             IndexEntry entry = apps.get(i);

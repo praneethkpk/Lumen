@@ -1,0 +1,145 @@
+package dev.lumen.ui;
+
+import dev.lumen.config.Config;
+import dev.lumen.core.*;
+import dev.lumen.providers.*;
+import javafx.application.Platform;
+import javafx.scene.*;
+import javafx.scene.control.*;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.input.*;
+import javafx.stage.Stage;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.nio.file.*;
+import java.util.List;
+import java.util.concurrent.*;
+
+public final class UiSmoke {
+    private static final Path out = Path.of("target", "ui-check");
+    private static Stage stage;
+    private static Overlay overlay;
+    private static TextField field;
+    private static SettingsWindow settings;
+    private static Config config;
+    private static UsageStore usage;
+    private static ClipboardProvider clipboard;
+    private static ListView<?> list;
+
+    static void fx(Runnable work) throws Exception {
+        var task = new FutureTask<Void>(work, null);
+        Platform.runLater(task);
+        task.get(10, TimeUnit.SECONDS);
+    }
+
+    static void check(boolean ok, String name) {
+        if (!ok) throw new AssertionError(name);
+    }
+
+    static void render(Scene scene, String file) {
+        try {
+            var root = scene.getRoot();
+            root.applyCss();
+            double width = scene == stage.getScene() ? 812 : 796;
+            root.resize(width, Math.ceil(root.prefHeight(width)));
+            if (scene != stage.getScene()) root.resize(796, 566);
+            root.layout();
+            var params = new SnapshotParameters();
+            params.setFill(javafx.scene.paint.Color.TRANSPARENT);
+            var image = root.snapshot(params, null);
+            int w = (int) image.getWidth(), h = (int) image.getHeight();
+            var result = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            int[] pixels = new int[w * h];
+            image.getPixelReader().getPixels(0, 0, w, h, PixelFormat.getIntArgbInstance(), pixels, 0, w);
+            result.setRGB(0, 0, w, h, pixels, 0, w);
+            ImageIO.write(result, "png", out.resolve(file + ".png").toFile());
+            System.out.println(file + " " + w + "x" + h);
+        } catch (Exception ex) { throw new RuntimeException(ex); }
+    }
+
+    static void key(KeyCode code, boolean ctrl) {
+        field.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, ctrl, false, false));
+    }
+
+    static void awaitRows(int count) throws Exception {
+        for (int i = 0; i < 100; i++) {
+            var ready = new java.util.concurrent.atomic.AtomicBoolean();
+            fx(() -> ready.set(list.getItems().size() == count));
+            if (ready.get()) return;
+            Thread.sleep(30);
+        }
+        throw new AssertionError("Expected " + count + " rows");
+    }
+
+    public static void main(String[] args) throws Exception {
+        Files.createDirectories(out);
+        config = new Config();
+        usage = new UsageStore(out.resolve("usage.json"));
+        clipboard = new ClipboardProvider(config);
+        Platform.startup(() -> {});
+        try {
+            fx(() -> {
+                stage = new Stage();
+                var store = new IndexStore(out.resolve("index.json"));
+                store.replace(List.of(
+                        IndexItem.app("Notepad", "C:\\Windows\\System32\\notepad.exe"),
+                        IndexItem.file("Project notes.md", "C:\\Work\\Lumen\\Project notes.md", "Work  /  Lumen"),
+                        IndexItem.file("Release notes.pdf", "C:\\Documents\\Release notes.pdf", "Documents"),
+                        IndexItem.folder("Notes", "C:\\Documents\\Notes", "Documents"),
+                        IndexItem.file("Research notes and design references for the next release of the desktop application.txt",
+                                "C:\\Research\\notes.txt", "Documents  /  Research  /  Archive")));
+                var engine = new SearchEngine(List.of(new IndexProvider(store,usage,config),
+                        new WebSearchProvider(config),new CommandProvider(config)), config,usage);
+                overlay = new Overlay(stage,engine,usage,() -> 12480,false);
+                overlay.configure(config, () -> {});
+                overlay.install();
+                settings = new SettingsWindow(stage, config, store, usage, clipboard);
+                list = (ListView<?>) stage.getScene().lookup(".result-list");
+                field = (TextField) stage.getScene().lookup(".search-field");
+                field.setText("note");
+            });
+            awaitRows(6);
+            fx(() -> {
+                render(stage.getScene(), "dark");
+                check(stage.getScene().getRoot().lookupAll(".item-title").stream()
+                        .anyMatch(node -> node instanceof Label l && l.getText().equals("pad")
+                                && l.getWidth() > 10), "Notepad suffix visible");
+                render(settings.scene(), "settings");
+                for (Node node : settings.scene().getRoot().lookupAll(".sidebar .toggle-button")) {
+                    ToggleButton button = (ToggleButton) node;
+                    button.fire();
+                    render(settings.scene(), button.getText().toLowerCase());
+                }
+                key(KeyCode.DIGIT3, true);
+            });
+            awaitRows(3);
+            fx(() -> {
+                check(field.getText().equals("note"), "Filtering must preserve text");
+                config.theme = "Light";
+                overlay.updateAppearance();
+                render(stage.getScene(), "light");
+                key(KeyCode.DOWN, false);
+                key(KeyCode.TAB,true);
+                check(stage.getScene().lookup(".result-preview").isVisible(), "Preview");
+                key(KeyCode.K,true);
+                check(!stage.getScene().lookup(".result-preview").isVisible(), "One side panel at a time");
+                render(stage.getScene(), "actions");
+                key(KeyCode.ESCAPE,false);
+                check(stage.getScene().lookup(".action-menu") == null, "Esc closes menu");
+                key(KeyCode.DIGIT1,true);
+                config.compactMode = true;
+                field.clear();
+                overlay.updateAppearance();
+                render(stage.getScene(), "compact");
+                check(!list.getParent().isManaged(), "Compact hides list");
+                key(KeyCode.DOWN,false);
+                check(list.getParent().isManaged(), "Down expands list");
+                overlay.shutdown();
+            });
+        } finally {
+            clipboard.shutdown();
+            usage.shutdown();
+            Platform.exit();
+        }
+    }
+}

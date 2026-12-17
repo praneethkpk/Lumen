@@ -16,9 +16,9 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
-import java.util.List;
+import dev.lumen.core.UsageStore;
+import java.util.function.Supplier;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * One result row: icon or kind badge, title, subtitle, and the Enter action.
@@ -28,15 +28,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code ListView}, so a late callback checks that the row still shows the same result before
  * touching it.
  *
- * <p>The first row of each kind also carries its group header above the row. The cell grows
- * by {@link #HEADER_HEIGHT} to make room, so the list uses variable-height cells instead of
- * a fixed row stride.
  */
 public final class ResultCell extends ListCell<Hit> {
-
-    private static final double ICON_SIZE = 22;
-    static final double HEADER_HEIGHT = 30;
-
+    private static final double ICON_SIZE = 24;
+    private final Supplier<String> query;
+    private final UsageStore usage;
+    private final Label match = new Label();
+    private final Label suffix = new Label();
     private final HBox root = new HBox(12);
     private final StackPane badge = new StackPane();
     private final Label badgeGlyph = new Label();
@@ -44,9 +42,24 @@ public final class ResultCell extends ListCell<Hit> {
     private final Label title = new Label();
     private final Label subtitle = new Label();
     private final Label action = new Label();
-    private final VBox text = new VBox(2, title, subtitle);
+    private final HBox headline = new HBox(title, match, suffix);
+    private final VBox text = new VBox(2, headline, subtitle);
 
-    public ResultCell() {
+    public ResultCell(Supplier<String> query, UsageStore usage) {
+        this.query = query;
+        this.usage = usage;
+        root.prefWidthProperty().bind(widthProperty().subtract(2));
+        root.setMinWidth(0);
+        headline.setMinWidth(0);
+        headline.setAlignment(Pos.CENTER_LEFT);
+        suffix.setMinWidth(0);
+        suffix.setPrefWidth(0);
+        suffix.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(suffix, Priority.ALWAYS);
+        match.setMinWidth(0);
+        match.getStyleClass().addAll("item-title", "matched");
+        suffix.getStyleClass().add("item-title");
+        action.setMinWidth(Region.USE_PREF_SIZE);
         getStyleClass().add("result-cell");
         root.getStyleClass().add("result-row");
         root.setMinHeight(56);
@@ -78,13 +91,9 @@ public final class ResultCell extends ListCell<Hit> {
         text.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(text, Priority.ALWAYS);
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.NEVER);
-
         root.setAlignment(Pos.CENTER_LEFT);
-        root.setPadding(new Insets(0, 12, 0, 4));
-        root.getChildren().addAll(badge, text, spacer, action);
-
+        root.setPadding(new Insets(0, 16, 0, 12));
+        root.getChildren().addAll(badge, text, action);
         setGraphic(root);
     }
 
@@ -98,9 +107,24 @@ public final class ResultCell extends ListCell<Hit> {
         }
 
         IndexItem item = hit.item();
-        title.setText(item.title());
+        String raw = query.get().strip();
+        String value = item.title();
+        int start = matchStart(value, raw);
+        title.setText(start < 0 ? value : value.substring(0, start));
+        match.setText(start < 0 ? "" : value.substring(start, start + raw.length()));
+        suffix.setText(start < 0 ? "" : value.substring(start + raw.length()));
         subtitle.setText(item.subtitle());
-        action.setText(actionLabel(item));
+        boolean local = item.kind() == ItemKind.APP || item.kind() == ItemKind.FILE || item.kind() == ItemKind.FOLDER;
+        String kind = switch (item.kind()) {
+            case APP -> "App";
+            case AI -> "AI";
+            case CALC -> "Calculator";
+            default -> item.kind().name().charAt(0) + item.kind().name().substring(1).toLowerCase(Locale.ROOT);
+        };
+        if (local && usage.isPinned(item.path())) kind = "Pinned";
+        else if (local && raw.isEmpty() && usage.lastUsed(item.path()) > 0) kind = "Recent";
+        action.setText(kind);
+        setAccessibleText(value + ", " + kind + ", " + item.subtitle());
 
         Image ready = ShellIcons.cached(item);
         if (ready != null) {
@@ -114,51 +138,15 @@ public final class ResultCell extends ListCell<Hit> {
             });
         }
 
-        ItemKind currentKind = item.kind();
-        List<Hit> items = getListView() == null ? List.of() : getListView().getItems();
-        int index = getIndex();
-        boolean firstOfGroup = index <= 0 || index >= items.size()
-                || items.get(index - 1).item().kind() != currentKind;
-
-        if (firstOfGroup) {
-            HBox header = createGroupHeader(currentKind, groupCount(items, index, currentKind));
-            header.getStyleClass().add("result-group-header-wrapper");
-            VBox container = new VBox(0, header, root);
-            setGraphic(container);
-        } else {
-            setGraphic(root);
-        }
+        setGraphic(root);
     }
 
-    private static int groupCount(List<Hit> items, int index, ItemKind kind) {
-        int start = index;
-        while (start > 0 && items.get(start - 1).item().kind() == kind) {
-            start--;
+    static int matchStart(String text, String query) {
+        if (query.isEmpty()) return -1;
+        for (int i = 0; i <= text.length() - query.length(); i++) {
+            if (text.regionMatches(true, i, query, 0, query.length())) return i;
         }
-        int end = index;
-        while (end + 1 < items.size() && items.get(end + 1).item().kind() == kind) {
-            end++;
-        }
-        return end - start + 1;
-    }
-
-    private HBox createGroupHeader(ItemKind kind, int count) {
-        HBox header = new HBox(12);
-        header.getStyleClass().add("result-group-header");
-        header.setAlignment(Pos.CENTER_LEFT);
-        header.setMinHeight(HEADER_HEIGHT);
-        header.setPrefHeight(HEADER_HEIGHT);
-        header.setMaxHeight(HEADER_HEIGHT);
-        Label label = new Label(headerLabel(kind, count));
-        label.getStyleClass().add("result-group-label");
-
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-
-        header.getChildren().addAll(label, spacer);
-        header.setPadding(new Insets(8, 14, 2, 14));
-
-        return header;
+        return -1;
     }
 
     private void showIcon(Image image) {
@@ -175,6 +163,10 @@ public final class ResultCell extends ListCell<Hit> {
         icon.setImage(null);
         icon.setVisible(false);
         badgeGlyph.setVisible(true);
+        badgeGlyph.setStyle(switch (item.kind()) {
+            case AI, TERMINAL -> "";
+            default -> "-fx-font-family: 'Segoe MDL2 Assets'; -fx-font-size: 16px;";
+        });
         badgeGlyph.setText(glyph(item));
         badge.getStyleClass().setAll("badge",
                 "badge-" + item.kind().name().toLowerCase(Locale.ROOT));
@@ -182,49 +174,30 @@ public final class ResultCell extends ListCell<Hit> {
 
     private static String glyph(IndexItem item) {
         return switch (item.kind()) {
-            case APP -> "▶";
-            case FILE -> "▤";
-            case FOLDER -> "▸";
-            case CALC -> "=";
-            case WEB -> "↗";
-            case WINDOW -> "▣";
-            case CLIPBOARD -> "⎘";
-            case COMMAND -> "⚡";
-            case TERMINAL -> "⌘";
+            case APP -> "\uE71D";
+            case FILE -> "\uE7C3";
+            case FOLDER -> "\uE8B7";
+            case CALC -> "\uE8EF";
+            case WEB -> "\uE774";
+            case WINDOW -> "\uE737";
+            case CLIPBOARD -> "\uE77F";
+            case COMMAND -> "\uE756";
+            case TERMINAL -> ">_";
             case AI -> "✦";
         };
     }
 
-    private static String actionLabel(IndexItem item) {
+    static String actionLabel(IndexItem item) {
         return switch (item.kind()) {
-            case APP, FILE, FOLDER -> "open";
-            case CALC -> "copy";
-            case WEB -> "search";
-            case WINDOW -> "switch";
-            case CLIPBOARD -> "paste";
-            case COMMAND -> "run";
-            case TERMINAL -> "open";
-            case AI -> "copy";
+            case APP, FILE, FOLDER -> "Open";
+            case CALC -> "Copy";
+            case WEB -> "Search";
+            case WINDOW -> "Switch";
+            case CLIPBOARD -> "Paste";
+            case COMMAND -> "Run";
+            case TERMINAL -> "Open";
+            case AI -> "Copy";
         };
     }
 
-    private static String headerLabel(ItemKind kind, int count) {
-        String name;
-        switch (kind) {
-            case APP -> name = "Apps";
-            case FILE -> name = "Files";
-            case FOLDER -> name = "Folders";
-            case WINDOW -> name = "Windows";
-            case WEB -> name = "Web";
-            case CALC -> name = "Calculator";
-            case CLIPBOARD -> name = "Clipboard";
-            case COMMAND -> name = "Commands";
-            case TERMINAL -> name = "Terminals";
-            default -> name = kind.name().toLowerCase(Locale.ROOT);
-        }
-        if (count > 0 && kind != ItemKind.WEB && kind != ItemKind.CALC) {
-            name += " (" + count + ")";
-        }
-        return name;
-    }
 }

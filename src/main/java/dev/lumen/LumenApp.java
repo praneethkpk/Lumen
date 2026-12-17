@@ -54,6 +54,7 @@ public final class LumenApp extends Application {
     private IndexWatcher watcher;
     private volatile boolean watcherStarted;
     private Overlay overlay;
+    private SettingsWindow settingsWindow;
 
     @Override
     public void start(Stage stage) {
@@ -97,6 +98,7 @@ public final class LumenApp extends Application {
                 () -> indexer != null && indexer.isRebuilding(),
                 () -> indexer != null && indexer.isTruncated(),
                 config.hideOnFocusLoss);
+        overlay.configure(config, this::openSettings);
         overlay.install();
         // AI answers arrive on a worker thread; refresh the open overlay when one lands.
         aiProvider.setOnAnswer(ignored -> Platform.runLater(overlay::refreshIfVisible));
@@ -138,7 +140,8 @@ public final class LumenApp extends Application {
         }
 
         // Create settings window (needs overlay for hotkey callback)
-        SettingsWindow settingsWindow = new SettingsWindow(stage, config, index, usage, clipboardProvider);
+        settingsWindow = new SettingsWindow(stage, config, index, usage, clipboardProvider);
+        settingsWindow.onSettingsChanged(overlay::updateAppearance, overlay::toggle);
 
         // AWT (SystemTray) pulls in its own toolkit; keep it off the critical path.
         // Restart needs the packaged app image; in a development run the item stays disabled.
@@ -147,7 +150,7 @@ public final class LumenApp extends Application {
                 () -> Platform.runLater(overlay::show),
                 () -> Thread.ofVirtual().name("reindex").start(indexer::rebuild),
                 packaged ? this::restart : null,
-                () -> Platform.runLater(() -> settingsWindow.show()),
+                () -> Platform.runLater(this::openSettings),
                 () -> ShellLauncher.open(Config.dataDir().resolve("lumen.log").toString()),
                 () -> ShellLauncher.open(Config.dataDir().toString()),
                 this::quit
@@ -215,6 +218,10 @@ public final class LumenApp extends Application {
                 .map(start -> java.time.Duration.between(start, java.time.Instant.now()).toMillis())
                 .orElse(-1L);
         System.out.println("[startup] " + step + " +" + ms + " ms");
+    }
+
+    private void openSettings() {
+        if (settingsWindow != null) settingsWindow.show();
     }
 
     private void quit() {

@@ -31,6 +31,16 @@ and privacy.
 
 **Your desktop. Everything within reach.**
 
+## Search and appearance
+
+Press Ctrl+1 through Ctrl+6 for All, Apps, Files, Folders, Windows and Commands.
+Switching categories keeps your text. Ctrl+Tab previews the selection and Ctrl+K
+opens actions, including pinning local items for quick access.
+
+Open Settings with Ctrl+, and choose Appearance for Dark, Light or System.
+In compact mode, type to search or press Down to browse pinned and recent items.
+See [Phase 2 measurements and checks](docs/PHASE2.md).
+
 ## Commands and privacy
 
 - Use `cmd settings` to open Windows Settings and `term cmd` for Command Prompt.

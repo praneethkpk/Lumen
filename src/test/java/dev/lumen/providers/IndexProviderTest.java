@@ -23,6 +23,27 @@ class IndexProviderTest {
     Path temp;
 
     private SearchEngine engine;
+    private UsageStore usage;
+
+    @org.junit.jupiter.api.AfterEach
+    void closeUsage() {
+        usage.shutdown();
+    }
+
+    @Test
+    void quickAccessIncludesPinnedFoldersAndRecentFiles() {
+        String folder = "C:\\Users\\me\\Documents\\Projects";
+        String file = "C:\\Users\\me\\Documents\\report.pdf";
+        usage.record(file);
+        usage.pin(folder);
+        var home = engine.search("");
+        assertEquals(folder, home.get(0).item().path());
+        assertEquals(file, home.get(1).item().path());
+        usage.unpin(folder);
+        assertEquals(file, engine.search("").getFirst().item().path());
+        assertTrue(engine.search("files-only Projects").isEmpty());
+        assertEquals(file, engine.search("files-only report").getFirst().item().path());
+    }
 
     @BeforeEach
     void setUp() {
@@ -37,7 +58,7 @@ class IndexProviderTest {
                 IndexItem.folder("Projects", "C:\\Users\\me\\Documents\\Projects", "Documents")
         ));
 
-        UsageStore usage = new UsageStore(temp.resolve("usage.json"));
+        usage = new UsageStore(temp.resolve("usage.json"));
         Config config = new Config();
         IndexProvider index = new IndexProvider(store, usage, config);
         engine = new SearchEngine(List.of(index), config, usage);
