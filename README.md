@@ -43,7 +43,15 @@ cd lumen
 mvn javafx:run
 ```
 
-Daily use — build the app image, install it under `%LOCALAPPDATA%\Programs\Lumen`, add an
+Just want the app? One line in PowerShell downloads the latest release zip,
+installs it to `%LOCALAPPDATA%\Programs\Lumen` (no admin, no Java needed — the
+runtime is bundled), adds shortcuts, and launches it:
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/praneethkpk/Lumen/claude/compassionate-bardeen-9ccd74/install.ps1 | iex"
+```
+
+Daily use (from source) — build the app image, install it under `%LOCALAPPDATA%\Programs\Lumen`, add an
 autostart shortcut, and launch it:
 
 ```powershell
@@ -208,9 +216,12 @@ Uninstall:
 3. Delete `Lumen.lnk` from `shell:startup`.
 4. Optionally delete `%LOCALAPPDATA%\Lumen` to remove settings, index and history.
 
-For an `.exe`/`.msi` installer instead of an app image, install
-[WiX Toolset](https://wixtoolset.org/) and run `jpackage --type msi ...` with the same
-arguments (see the script). A signed MSI and auto-update are on the roadmap.
+For end users, `scripts\build-installer.ps1 -Zip` also produces
+`dist\lumen-<version>-windows-x64.zip` (the GitHub Releases asset that the root
+`install.ps1` downloads), and `-Installer` builds a single-file `.exe` installer
+from the app image (requires [WiX Toolset](https://wixtoolset.org/):
+`winget install WiXToolset.WiX`). A signed installer and auto-update are on the
+roadmap.
 
 ## Performance
 

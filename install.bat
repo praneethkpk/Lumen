@@ -1,63 +1,19 @@
 @echo off
-REM Lumen - Quick Installer for Windows
-REM Downloads and installs the latest Lumen MSI
+REM Lumen installer - downloads install.ps1 from GitHub and runs it.
+REM Installs to %LOCALAPPDATA%\Programs\Lumen (no admin, no Java needed).
+setlocal
+set "SCRIPT_URL=https://raw.githubusercontent.com/praneethkpk/Lumen/claude/compassionate-bardeen-9ccd74/install.ps1"
+set "SCRIPT=%TEMP%\lumen-install.ps1"
 
-set REPO=yourusername/lumen
-set API_URL=https://api.github.com/repos/%REPO%/releases/latest
-
-echo 🔍 Lumen Quick Installer
-echo ========================
-
-REM Check if curl is available
-where curl >nul 2>nul
+echo Downloading Lumen installer...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri '%SCRIPT_URL%' -OutFile '%SCRIPT%' -UseBasicParsing"
 if %errorlevel% neq 0 (
-    echo Error: curl.exe not found. Windows 10+ includes curl by default.
-    echo Try: powershell -ExecutionPolicy Bypass -File install.ps1
+    echo.
+    echo Download failed. Check your connection, or install manually from:
+    echo   https://github.com/praneethkpk/Lumen/releases
     pause
     exit /b 1
 )
 
-echo Fetching latest release info...
-for /f "tokens=*" %%i in ('curl -s -H "Accept: application/vnd.github.v3+json" %API_URL% ^| findstr /R "browser_download_url.*\.msi\"$"') do (
-    set ASSET_URL=%%i
-)
-
-REM Extract URL from JSON
-for /f "tokens=2 delims=:" %%a in ("%ASSET_URL%") do set ASSET_URL=%%a
-set ASSET_URL=%ASSET_URL:"=%
-set ASSET_URL=%ASSET_URL: =%
-
-if "%ASSET_URL%"=="" (
-    echo Error: Could not find MSI asset in latest release.
-    echo Check: %API_URL%
-    pause
-    exit /b 1
-)
-
-echo Downloading Lumen MSI...
-set INSTALLER=%TEMP%\lumen-latest.msi
-curl -L -o "%INSTALLER%" "%ASSET_URL%"
-
-if not exist "%INSTALLER%" (
-    echo Error: Download failed.
-    pause
-    exit /b 1
-)
-
-echo Installing Lumen (per-user, no admin required)...
-msiexec /i "%INSTALLER%" /qn /norestart
-
-if %errorlevel% equ 0 (
-    echo.
-    echo ✅ Lumen installed successfully!
-    echo Press ALT+SPACE to open
-    echo.
-    echo Config: %LOCALAPPDATA%\Lumen\config.json
-    echo Logs:   %LOCALAPPDATA%\Lumen\lumen.log
-) else (
-    echo.
-    echo ❌ Installation failed (code %errorlevel%)
-    echo Try running as administrator or use: powershell -ExecutionPolicy Bypass -File install.ps1
-)
-
+powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"
 pause

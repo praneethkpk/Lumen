@@ -24,6 +24,10 @@ Start-Sleep -Seconds 2
 if (Test-Path $legacyLink) { Remove-Item $legacyLink -Force }
 if (Test-Path $legacyTarget) { Remove-Item $legacyTarget -Recurse -Force }
 
+# Same for the ad-hoc LumenApp folder used by manual copies of dist\Lumen.
+$lumenAppTarget = Join-Path $env:LOCALAPPDATA 'Programs\LumenApp'
+if (Test-Path $lumenAppTarget) { Remove-Item $lumenAppTarget -Recurse -Force }
+
 if (Test-Path $target) { Remove-Item $target -Recurse -Force }
 New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
 Copy-Item $source $target -Recurse

@@ -1,6 +1,8 @@
 param(
     [switch]$Console,
-    [switch]$FullRuntime
+    [switch]$FullRuntime,
+    [switch]$Zip,
+    [switch]$Installer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,10 +90,12 @@ if (Test-Path dist\Lumen) {
     Remove-Item dist\Lumen -Recurse -Force
 }
 
+$appVersion = '0.1.0'
+
 $jpackageArgs = @(
     '--type', 'app-image',
     '--name', 'Lumen',
-    '--app-version', '0.1.0',
+    '--app-version', $appVersion,
     '--input', 'target\lib',
     '--main-jar', $jar.Name,
     '--main-class', 'dev.lumen.Launcher',
@@ -122,8 +126,29 @@ if (-not $FullRuntime) {
     $cfgPath = Join-Path 'dist\Lumen' 'app\Lumen.cfg'
     $cfg = Get-Content $cfgPath -Raw
     $cfg = Get-Content $cfgPath -Raw
-    $cfg = $cfg -replace '(?ms)^\[JavaOptions\].*$', "[JavaOptions]`r`njava-options=-Djpackage.app-version=0.1.0 -XX:SharedArchiveFile=`$APPDIR/lumen.jsa -XX:+AutoCreateSharedArchive -Xshare:auto"
+    $cfg = $cfg -replace '(?ms)^\[JavaOptions\].*$', "[JavaOptions]`r`njava-options=-Djpackage.app-version=$appVersion -XX:SharedArchiveFile=`$APPDIR/lumen.jsa -XX:+AutoCreateSharedArchive -Xshare:auto"
     Set-Content -Path $cfgPath -Value $cfg -NoNewline
+}
+
+$zipPath = $null
+if ($Zip) {
+    $zipPath = Join-Path 'dist' "lumen-$appVersion-windows-x64.zip"
+    if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+    Write-Host "Zipping app image -> $zipPath"
+    Compress-Archive -Path 'dist\Lumen' -DestinationPath $zipPath -CompressionLevel Optimal
+}
+
+$installerPath = $null
+if ($Installer) {
+    $wix = Get-Command wix, candle, light -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $wix) {
+        throw "WiX Toolset not found on PATH. Install it with: winget install WiXToolset.WiX (then re-run with -Installer)"
+    }
+    New-Item -ItemType Directory -Force 'dist\installer' | Out-Null
+    Write-Host "Building exe installer from app image..."
+    & $jpackage --type exe --app-image (Resolve-Path 'dist\Lumen').Path --dest (Resolve-Path 'dist\installer').Path
+    if ($LASTEXITCODE -ne 0) { throw "jpackage exe installer failed" }
+    $installerPath = (Get-ChildItem 'dist\installer' -Filter *.exe | Select-Object -First 1).FullName
 }
 
 $runtimeMb = if (Test-Path (Join-Path 'dist\Lumen' 'runtime')) {
@@ -133,6 +158,8 @@ $totalMb = (Get-ChildItem 'dist\Lumen' -Recurse -File | Measure-Object Length -S
 
 Write-Host ""
 Write-Host "Built: dist\Lumen\Lumen.exe"
+if ($zipPath) { Write-Host "Zip:       $zipPath" }
+if ($installerPath) { Write-Host "Installer: $installerPath" }
 Write-Host ("Runtime: {0:N0} MB bundled, {1:N0} MB installed" -f $runtimeMb, $totalMb)
 Write-Host "Runs without a console; diagnostics go to %LOCALAPPDATA%\Lumen\lumen.log"
 Write-Host "Use -Console to attach a console window for development."

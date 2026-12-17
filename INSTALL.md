@@ -1,122 +1,78 @@
-# Lumen — Quick Install
+# Installing Lumen
 
-## Option 1: MSI Installer (Recommended for Windows)
+Lumen is a self-contained Windows app: the Java runtime is bundled, so there is
+**nothing else to install** (no JDK, no Maven) and **no admin rights required**.
+It installs per-user under `%LOCALAPPDATA%\Programs\Lumen`. Settings, index and
+history live separately in `%LOCALAPPDATA%\Lumen`, so updates never wipe them.
 
-Download the latest `.msi` from [Releases](https://github.com/yourusername/lumen/releases).
+## Option 1: One-line installer (recommended)
 
-1. Double-click `lumen-<version>.msi`
-2. Click **Install** (no admin required — installs to `%LOCALAPPDATA%\Programs\Lumen`)
-3. Press **`ALT+SPACE`** to open Lumen
-
-**Uninstall**: Settings → Apps → Lumen → Uninstall
-
----
-
-## Option 2: Portable JAR (No Install)
-
-1. Download `lumen-<version>.jar` from [Releases](https://github.com/yourusername/lumen/releases)
-2. Ensure **Java 21+** is installed: `java -version`
-3. Run: `java -jar lumen-<version>.jar`
-
-### Create a shortcut (optional)
-```bat
-:: Create shortcut on Desktop
-echo @java -jar "%~dp0lumen-0.1.0.jar" > "%USERPROFILE%\Desktop\Lumen.bat"
-```
-
----
-
-## Option 3: Scoop (Package Manager)
+In PowerShell:
 
 ```powershell
-scoop bucket add extras
-scoop install lumen
+powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/praneethkpk/Lumen/claude/compassionate-bardeen-9ccd74/install.ps1 | iex"
 ```
 
----
+Or download `install.bat` from the repo and double-click it.
 
-## Option 4: Winget (Package Manager)
+This downloads the latest release, installs it, creates Desktop / Start Menu /
+autostart shortcuts, and launches Lumen. Press **Alt+Space** to open it.
+
+## Option 2: Manual zip (no scripts)
+
+1. Download `lumen-0.1.0-windows-x64.zip` from
+   [Releases](https://github.com/praneethkpk/Lumen/releases).
+2. Extract it anywhere (e.g. `%LOCALAPPDATA%\Programs\Lumen`).
+3. Run `Lumen\Lumen.exe`.
+
+## Option 3: Build from source (developers)
+
+Requires JDK 21+ and Maven:
 
 ```powershell
-winget install Lumen
+git clone https://github.com/praneethkpk/Lumen.git
+cd Lumen
+scripts\build-installer.ps1 -Zip   # app image + release zip in dist\
+scripts\install.ps1                # install to %LOCALAPPDATA%\Programs\Lumen and launch
 ```
 
----
+- `scripts\build-installer.ps1 -Installer` additionally builds a single-file
+  `.exe` installer (requires [WiX Toolset](https://wixtoolset.org/):
+  `winget install WiXToolset.WiX`).
 
-## Requirements
+## First run
 
-| Component | Version | Check |
-|-----------|---------|-------|
-| Java Runtime | 21+ | `java -version` |
-| Windows | 10/11 | — |
+1. Press **Alt+Space** — the overlay appears (Lumen also opens once on a fresh
+   install so you can see it works).
+2. Type to search: apps, files, commands, calculations, clipboard.
+3. **↑↓** navigate, **Enter** open, **Esc** close.
+4. **Ctrl+K** on a result for actions (pin, run as admin, show in folder, ...).
 
-**Java not installed?**
-- **Oracle JDK**: https://www.oracle.com/java/technologies/downloads/
-- **Eclipse Temurin (recommended)**: https://adoptium.net/
-- **Via winget**: `winget install EclipseAdoptium.Temurin.21.JDK`
+If another app owns Alt+Space, Lumen automatically falls back to
+**Ctrl+Alt+Space**, then **Ctrl+Shift+Space**, then **Alt+`**. The active
+combination shows in the tray tooltip and in `%LOCALAPPDATA%\Lumen\lumen.log`.
 
----
+## Uninstall
 
-## First Run
-
-1. Press **`ALT+SPACE`** — overlay appears
-2. Type to search: apps, files, commands, calculations, clipboard
-3. **`↑↓`** navigate, **`Enter`** open, **`Esc`** close
-4. **`Ctrl+K`** on any result for actions (pin, run as admin, show in folder, etc.)
-
----
-
-## Configuration
-
-Settings stored in `%LOCALAPPDATA%\Lumen\config.json`:
-
-```json
-{
-  "hotkey": "ALT+SPACE",
-  "roots": ["C:\\Users\\You\\Desktop", "C:\\Users\\You\\Documents"],
-  "excludedDirs": ["node_modules", ".git", "target"],
-  "maxResults": 40,
-  "maxIndexedFiles": 120000,
-  "webSearchUrl": "https://www.google.com/search?q=%s",
-  "persistClipboardHistory": true,
-  "maxClipboardHistory": 50,
-  "customCommands": {
-    "my-script": "cmd /c C:\\Scripts\\my-script.bat"
-  }
-}
-```
-
-Open Settings: Right-click tray icon → **Settings**, or type `settings` in Lumen.
-
----
-
-## Troubleshooting
-
-| Issue | Fix |
-|-------|-----|
-| `ALT+SPACE` doesn't work | Another app owns it. Try `CTRL+ALT+SPACE` or change in Settings |
-| No results | Check Settings → Search roots. Reindex: Tray → Reindex |
-| Java not found | Install Java 21+ (see above) |
-| MSI blocked by SmartScreen | Click "More info" → "Run anyway" |
-| Clipboard history empty | Enable in Settings → Clipboard → Persist clipboard history |
-
----
-
-## Auto-Start
-
-Enable in Settings → General → **Start with Windows** (adds shortcut to `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`)
-
----
+1. Quit Lumen (tray icon → Quit), or stop it with
+   `Get-Process Lumen | Stop-Process -Force`.
+2. Delete `%LOCALAPPDATA%\Programs\Lumen`.
+3. Delete the shortcuts: `Lumen.lnk` on the Desktop, in Start Menu → Lumen,
+   and in `shell:startup`.
+4. Optional: delete `%LOCALAPPDATA%\Lumen` to remove settings, index, history.
 
 ## Updating
 
-- **MSI**: Download new version, run installer (preserves settings)
-- **Portable JAR**: Replace the `.jar` file
-- **Scoop/Winget**: `scoop update lumen` / `winget upgrade Lumen`
+Re-run the one-line installer (Option 1) — it stops the running copy, replaces
+the app files, and keeps all settings and history. Or extract a newer release
+zip over the old folder.
 
----
+## Troubleshooting
 
-## Support
-
-- Issues: https://github.com/yourusername/lumen/issues
-- Logs: `%LOCALAPPDATA%\Lumen\lumen.log`
+| Symptom | Fix |
+|---|---|
+| Alt+Space does nothing | Another app owns it; Lumen falls back automatically. Check the tray tooltip for the active keys, or `lumen.log`. |
+| No file results | Check Settings → Search roots; reindex from tray → Reindex. |
+| SmartScreen warning | The zip is unsigned: click **More info → Run anyway**. |
+| Installer says a folder is in use | Quit Lumen from the tray first, then re-run. A stale legacy folder can be deleted manually. |
+| Log location | `%LOCALAPPDATA%\Lumen\lumen.log` |
