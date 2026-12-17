@@ -44,13 +44,26 @@ scripts\install.ps1                # install to %LOCALAPPDATA%\Programs\Lumen an
 
 1. Press **Alt+Space** — the overlay appears (Lumen also opens once on a fresh
    install so you can see it works).
-2. Type to search: apps, files, commands, calculations, clipboard.
+2. Type an app, file or calculation. Try `cmd settings`, `term cmd`, or `clip` after enabling clipboard history.
 3. **↑↓** navigate, **Enter** open, **Esc** close.
 4. **Ctrl+K** on a result for actions (pin, run as admin, show in folder, ...).
 
 If another app owns Alt+Space, Lumen automatically falls back to
 **Ctrl+Alt+Space**, then **Ctrl+Shift+Space**, then **Alt+`**. The active
 combination shows in the tray tooltip and in `%LOCALAPPDATA%\Lumen\lumen.log`.
+
+## Verify a local build
+
+Run these checks from the repository root after building the ZIP with `scripts\build-installer.ps1 -Zip`.
+The installation test uses a temporary profile and does not change shortcuts or start the app.
+The JavaFX smoke test constructs the overlay and settings without registering a global shortcut.
+
+```powershell
+mvn test "-Dbench=true"
+.\scripts\test-install.ps1 -ZipPath .\dist\lumen-0.1.0-windows-x64.zip
+javac -encoding UTF-8 -cp "dist/Lumen/app/*" -d target scripts/PackageSmoke.java
+.\dist\Lumen\runtime\bin\java.exe -cp "target;dist/Lumen/app/*" PackageSmoke target
+```
 
 ## Uninstall
 

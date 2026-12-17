@@ -23,6 +23,11 @@ public interface Provider {
 
     String id();
 
+    /** Only accept a literal leading alias. Never receive general queries or initial results. */
+    default boolean explicitOnly() { return false; }
+
+    default void cancelPending() {}
+
     List<Hit> search(String query);
 
     /** Context-aware entry point. Providers that only need the text can ignore it. */

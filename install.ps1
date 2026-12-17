@@ -33,6 +33,7 @@
 param(
     [string]$Version = "latest",
     [string]$ZipPath = "",
+    [string]$ImagePath = "",
     [switch]$NoShortcut,
     [switch]$NoAutostart,
     [switch]$NoLaunch
@@ -89,11 +90,11 @@ function Remove-DirRetry {
     for ($i = 0; $i -lt $Attempts; $i++) {
         if (-not (Test-Path $Path)) { return $true }
         try {
-            Get-ChildItem $Path -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Attributes = 'Normal' }
+            Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Attributes = 'Normal' }
             # -Soft keeps deleting everything that is not locked instead of
             # aborting on the first file another app still has open.
             $errAction = if ($Soft) { 'SilentlyContinue' } else { 'Stop' }
-            Remove-Item $Path -Recurse -Force -ErrorAction $errAction
+            Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction $errAction
             if (-not (Test-Path $Path)) { return $true }
         } catch {
             if (-not $Soft -and $i -eq $Attempts - 1) { throw }
@@ -110,35 +111,17 @@ $log = Join-Path $env:LOCALAPPDATA 'Lumen\lumen.log'
 Write-Host "Lumen installer" -ForegroundColor Cyan
 Write-Host "===============" -ForegroundColor Cyan
 
-# Stop a running instance so files are not locked during the copy. Killing only the
-# Lumen.exe launcher can orphan its JVM child, which keeps runtime DLLs locked, so
-# also stop any process whose executable lives under an install folder.
-Get-Process Lumen -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-$installRoots = @('Programs\Lumen', 'Programs\LumenApp', 'Programs\Spotlight') | ForEach-Object { Join-Path $env:LOCALAPPDATA $_ }
-Get-Process -ErrorAction SilentlyContinue | Where-Object {
-    $p = $_.Path
-    $p -and ($installRoots | Where-Object { $p.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })
-} | Stop-Process -Force -ErrorAction SilentlyContinue
-$stopDeadline = (Get-Date).AddSeconds(10)
-while ((Get-Process Lumen -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $stopDeadline)) {
-    Start-Sleep -Milliseconds 250
-}
-
-# Retire legacy installs so two copies cannot fight over Alt+Space at login.
-foreach ($legacy in @('Programs\LumenApp', 'Programs\Spotlight')) {
-    $legacyPath = Join-Path $env:LOCALAPPDATA $legacy
-    if (Test-Path $legacyPath) {
-        Write-Host "Removing legacy install: $legacyPath"
-        # A locked legacy folder must never abort the install itself.
-        if (-not (Remove-DirRetry $legacyPath -Soft)) {
-            Write-Warning "Left part of $legacyPath behind - another app has its files open (close editors/terminals there). You can delete it manually later."
-        }
-    }
+function Stop-LumenInstall {
+    # Scope process shutdown to this exact install tree, never another development copy.
+    $prefix = [IO.Path]::GetFullPath($target) + '\'
+    Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+    } | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
 # --- Obtain the zip (local file or GitHub release) -------------------------
 $downloadPath = $ZipPath
-if (-not $downloadPath) {
+if (-not $downloadPath -and -not $ImagePath) {
     $headers = @{ "Accept" = "application/vnd.github.v3+json" }
     if ($Version -eq "latest") {
         $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers $headers
@@ -164,9 +147,11 @@ if (-not $downloadPath) {
         $downloadPath = Join-Path $env:TEMP $msiAsset.name
         Write-Host "Downloading $($msiAsset.name) ($(Format-Size $msiAsset.size))..."
         Get-File -Uri $msiAsset.browser_download_url -OutFile $downloadPath -ExpectedSize $msiAsset.size
+        Stop-LumenInstall
         Write-Host "Running MSI installer..."
-        $proc = Start-Process msiexec.exe -ArgumentList "/i `"$downloadPath`" /qn /norestart" -Wait -PassThru
+        $proc = Start-Process msiexec.exe -WindowStyle Hidden -ArgumentList "/i `"$downloadPath`" /qn /norestart" -Wait -PassThru
         if ($proc.ExitCode -ne 0) { throw "msiexec failed with exit code $($proc.ExitCode)" }
+        $downloadPath = $null
         Write-Host "Installed to $target" -ForegroundColor Green
     } else {
         $downloadPath = Join-Path $env:TEMP $asset.name
@@ -175,30 +160,57 @@ if (-not $downloadPath) {
     }
 }
 
-# --- Install from zip --------------------------------------------------------
-if (Test-Path $downloadPath) {
-    if (-not (Test-Path $target)) { New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null }
-    $staging = Join-Path $env:TEMP ("lumen-install-" + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Force $staging | Out-Null
+# Stage and validate the new image before touching the last working installation.
+if ($downloadPath -or $ImagePath) {
+    $parent = Split-Path $target
+    New-Item -ItemType Directory -Force $parent | Out-Null
+    $id = [guid]::NewGuid().ToString('N')
+    $staging = Join-Path $parent "lumen-stage-$id"
+    $backup = Join-Path $parent "lumen-backup-$id"
+    New-Item -ItemType Directory $staging | Out-Null
     try {
-        Expand-Archive -Path $downloadPath -DestinationPath $staging -Force
-        # Windows PowerShell 5.1's "-Recurse -Filter" combo silently misses files,
-        # so enumerate and match on the name instead.
-        $exeFound = Get-ChildItem $staging -Recurse -File |
-            Where-Object { $_.Name -eq 'Lumen.exe' } |
-            Select-Object -First 1
-        if (-not $exeFound) { throw "Lumen.exe not found inside $downloadPath" }
-        $source = $exeFound.Directory.FullName
-        if (Test-Path $target) { Remove-DirRetry $target }
-        Copy-Item $source $target -Recurse
+        if ($ImagePath) {
+            $source = Join-Path $staging 'Lumen'
+            Copy-Item -LiteralPath $ImagePath -Destination $source -Recurse
+        } else {
+            Expand-Archive -LiteralPath $downloadPath -DestinationPath $staging -Force
+            $exeFound = Get-ChildItem -LiteralPath $staging -Recurse -File |
+                Where-Object { $_.Name -eq 'Lumen.exe' } | Select-Object -First 1
+            if (-not $exeFound) { throw "Lumen.exe not found inside $downloadPath" }
+            $source = $exeFound.Directory.FullName
+        }
+        foreach ($part in @('Lumen.exe', 'runtime\bin\server\jvm.dll', 'app\Lumen.cfg')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $source $part) -PathType Leaf)) {
+                throw "Incomplete application image: $part is missing"
+            }
+        }
+        $mainJar = Get-ChildItem -LiteralPath (Join-Path $source 'app') -Filter 'lumen-*.jar' -File
+        if (-not $mainJar) { throw 'Incomplete application image: Lumen jar is missing' }
+        if (Test-Path -LiteralPath $target) {
+            Stop-LumenInstall
+            Move-Item -LiteralPath $target -Destination $backup
+        }
+        try {
+            Move-Item -LiteralPath $source -Destination $target
+        } catch {
+            if (Test-Path -LiteralPath $backup) {
+                Move-Item -LiteralPath $backup -Destination $target
+            }
+            throw
+        }
+        if (Test-Path -LiteralPath $backup) {
+            if (-not (Remove-DirRetry $backup -Soft)) { Write-Warning "Previous image retained at $backup" }
+        }
         Write-Host "Installed to $target" -ForegroundColor Green
     } finally {
-        Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $staging) {
+            Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
 $exe = Join-Path $target 'Lumen.exe'
-if (-not (Test-Path $exe)) { throw "Install failed: $exe is missing" }
+if (-not (Test-Path -LiteralPath $exe)) { throw "Install failed: $exe is missing" }
 
 # --- Shortcuts -----------------------------------------------------------------
 if (-not $NoShortcut) {
@@ -234,7 +246,7 @@ if (-not $NoAutostart) {
 # --- Launch and wait until the hotkey is live -----------------------------------
 if (-not $NoLaunch) {
     Remove-Item $log -ErrorAction SilentlyContinue
-    Start-Process $exe
+    Start-Process $exe -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $deadline) {
         if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'hotkey. registered' -Quiet -ErrorAction SilentlyContinue)) { break }

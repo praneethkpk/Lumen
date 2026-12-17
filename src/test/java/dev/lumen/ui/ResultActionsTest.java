@@ -137,4 +137,22 @@ class ResultActionsTest {
     private static List<String> labels(List<ActionMenu.Action> actions) {
         return actions.stream().map(ActionMenu.Action::label).toList();
     }
+
+    @Test void actionsUseStableIdsAndNeverParseTheDisplaySubtitle() {
+        Recorder recorder = new Recorder();
+        ResultActions menu = new ResultActions(recorder, ignored -> {});
+        menu.forItem(new IndexItem("Command Prompt", "Windows", "cmd", ItemKind.TERMINAL))
+                .getFirst().handler().run();
+        assertEquals("openTerminal", recorder.called);
+        assertEquals("cmd", recorder.argument);
+        menu.forItem(new IndexItem("Settings", "Custom command · fake", "settings", ItemKind.COMMAND))
+                .getFirst().handler().run();
+        assertEquals("runCommand", recorder.called);
+        assertEquals("settings", recorder.argument);
+        menu.forItem(new IndexItem("Demo", "Description", "custom:tool.exe --test", ItemKind.COMMAND))
+                .getFirst().handler().run();
+        assertEquals("runCustomCommand", recorder.called);
+        assertEquals("Demo :: tool.exe --test", recorder.argument);
+        assertTrue(menu.forItem(new IndexItem("Waiting", "", "", ItemKind.AI)).isEmpty());
+    }
 }

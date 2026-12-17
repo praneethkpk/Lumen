@@ -55,12 +55,16 @@ public final class ShellLauncher {
      * prompt counts as success: nothing failed, the user chose not to continue.
      */
     public static boolean openAsAdmin(String target) {
+        return openAsAdmin(target, null);
+    }
+
+    public static boolean openAsAdmin(String target, String parameters) {
         if (target == null || target.isBlank()) {
             return false;
         }
         try {
             com.sun.jna.platform.win32.WinDef.INT_PTR result =
-                    Shell32.INSTANCE.ShellExecute(null, "runas", target, null, null, SW_SHOWNORMAL);
+                    Shell32.INSTANCE.ShellExecute(null, "runas", target, parameters, null, SW_SHOWNORMAL);
             int code = result.intValue();
             if (code == ERROR_CANCELLED) {
                 return true;

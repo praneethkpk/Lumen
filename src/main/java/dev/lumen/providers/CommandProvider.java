@@ -7,17 +7,20 @@ import dev.lumen.core.IndexItem;
 import dev.lumen.core.ItemKind;
 import dev.lumen.core.SearchQuery;
 import dev.lumen.core.SearchText;
+import dev.lumen.platform.ShellLauncher;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * Quick system commands provider.
  *
  * <p>Provides common system actions like lock, sleep, restart, etc. Results appear when the user
- * types {@code cmd}, {@code run}, or {@code do} prefix, or when the query matches a command name.
+ * types a command prefix such as {@code cmd}, {@code run}, or {@code do}.
  * Supports user-defined custom commands from config.
  */
 public final class CommandProvider implements Provider {
@@ -25,19 +28,20 @@ public final class CommandProvider implements Provider {
     private static final int BASE_SCORE = 8000; // High enough to beat files, below calc
 
     private final Config config;
-    private final List<Command> builtInCommands;
+    private static final Path WINDOWS = Path.of(System.getenv("SystemRoot"));
+    private static final Path SYSTEM = WINDOWS.resolve("System32");
+    private static final List<Command> BUILT_INS = buildBuiltInCommands();
 
     public CommandProvider(Config config) {
         this.config = config;
-        this.builtInCommands = buildBuiltInCommands();
     }
 
-    private List<Command> buildBuiltInCommands() {
+    private static List<Command> buildBuiltInCommands() {
         return List.of(
-                new Command("lock", "Lock workstation",
-                        "Win+L", () -> runCmd("rundll32.exe", "user32.dll,LockWorkStation")),
-                new Command("sleep", "Put computer to sleep",
-                        "Sleep", () -> runCmd("rundll32.exe", "powrprof.dll,SetSuspendState", "0", "1", "0")),
+                new Command("lock", "Lock workstation", "Win+L",
+                        () -> Session.INSTANCE.LockWorkStation()),
+                new Command("sleep", "Put computer to sleep", "Sleep",
+                        () -> Power.INSTANCE.SetSuspendState((byte) 0, (byte) 0, (byte) 0) != 0),
                 new Command("hibernate", "Hibernate computer",
                         "Hibernate", () -> runCmd("shutdown.exe", "/h")),
                 new Command("restart", "Restart computer",
@@ -47,17 +51,17 @@ public final class CommandProvider implements Provider {
                 new Command("signout", "Sign out current user",
                         "Sign out", () -> runCmd("shutdown.exe", "/l")),
                 new Command("updates", "Open Windows Update settings",
-                        "Updates", () -> runCmd("ms-settings:windowsupdate")),
+                        "Updates", () -> ShellLauncher.open("ms-settings:windowsupdate")),
                 new Command("hosts", "Edit hosts file (admin)",
-                        "Hosts", () -> runAdmin("notepad.exe", "C:\\Windows\\System32\\drivers\\etc\\hosts")),
+                        "Hosts", () -> runAdmin("notepad.exe", "\"" + SYSTEM.resolve("drivers/etc/hosts") + "\"")),
                 new Command("flushdns", "Flush DNS cache",
                         "Flush DNS", () -> runAdmin("ipconfig.exe", "/flushdns")),
-                new Command("recycle", "Empty Recycle Bin",
-                        "Empty bin", () -> runCmd("powershell.exe", "-Command", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue")),
+                new Command("recycle", "Empty Recycle Bin", "Empty bin",
+                        () -> Recycle.INSTANCE.SHEmptyRecycleBinW(null, null, 1) == 0),
                 new Command("temp", "Open temp folder",
-                        "Temp", () -> runCmd("explorer.exe", "%TEMP%")),
+                        "Temp", () -> ShellLauncher.open(System.getProperty("java.io.tmpdir"))),
                 new Command("prefetch", "Open prefetch folder",
-                        "Prefetch", () -> runAdmin("explorer.exe", "C:\\Windows\\Prefetch")),
+                        "Prefetch", () -> ShellLauncher.open(WINDOWS.resolve("Prefetch").toString())),
                 new Command("cmd", "Open Command Prompt",
                         "CMD", () -> runCmd("cmd.exe")),
                 new Command("admin", "Open Command Prompt (Admin)",
@@ -71,12 +75,9 @@ public final class CommandProvider implements Provider {
                 new Command("control", "Open Control Panel",
                         "Control", () -> runCmd("control.exe")),
                 new Command("settings", "Open Windows Settings",
-                        "Settings", () -> runCmd("ms-settings:")),
-                new Command("explorer", "Restart Windows Explorer",
-                        "Restart Explorer", () -> {
-                            runCmd("taskkill.exe", "/f", "/im", "explorer.exe");
-                            runCmd("explorer.exe");
-                        }),
+                        "Settings", () -> ShellLauncher.open("ms-settings:")),
+                new Command("explorer", "Open File Explorer", "Explorer",
+                        () -> ShellLauncher.open(WINDOWS.resolve("explorer.exe").toString())),
                 new Command("network", "Open Network Connections",
                         "Network", () -> runCmd("ncpa.cpl")),
                 new Command("firewall", "Open Windows Firewall",
@@ -97,14 +98,41 @@ public final class CommandProvider implements Provider {
                         "System", () -> runCmd("sysdm.cpl")),
                 new Command("appwiz", "Open Programs and Features",
                         "Programs", () -> runCmd("appwiz.cpl")),
-                new Command("desk", "Show Desktop",
-                        "Desktop", () -> runCmd("explorer.exe", "shell:::{3080F90D-D7AD-11D9-BD98-0000947B0257}")),
-                new Command("clipboard", "Open Clipboard History",
-                        "Clipboard", () -> runCmd("cmd.exe", "/c", "echo off | clip"))
+                new Command("desk", "Show Desktop", "Desktop",
+                        () -> ShellLauncher.open("shell:::{3080F90D-D7AD-11D9-BD98-0000947B0257}")),
+                new Command("clipboard", "Open Windows clipboard settings", "Clipboard",
+                        () -> ShellLauncher.open("ms-settings:clipboard"))
         );
     }
 
-    record Command(String name, String description, String shortcut, Runnable action) {}
+    private interface Session extends com.sun.jna.win32.StdCallLibrary {
+        Session INSTANCE = com.sun.jna.Native.load("user32", Session.class);
+        boolean LockWorkStation();
+    }
+
+    private interface Power extends com.sun.jna.win32.StdCallLibrary {
+        Power INSTANCE = com.sun.jna.Native.load("powrprof", Power.class);
+        byte SetSuspendState(byte hibernate, byte force, byte disableWake);
+    }
+
+    private interface Recycle extends com.sun.jna.win32.StdCallLibrary {
+        Recycle INSTANCE = com.sun.jna.Native.load("shell32", Recycle.class);
+        int SHEmptyRecycleBinW(com.sun.jna.Pointer window, com.sun.jna.WString root, int flags);
+    }
+
+    public record Command(String name, String description, String shortcut, BooleanSupplier action) {
+        public boolean requiresConfirmation() {
+            return switch (name) {
+                case "lock", "sleep", "hibernate", "restart", "shutdown", "signout", "recycle",
+                        "flushdns", "admin", "psadmin", "hosts", "regedit" -> true;
+                default -> false;
+            };
+        }
+    }
+
+    public static java.util.Optional<Command> find(String id) {
+        return BUILT_INS.stream().filter(command -> command.name().equals(id)).findFirst();
+    }
 
     @Override
     public String id() {
@@ -141,6 +169,7 @@ public final class CommandProvider implements Provider {
         List<String> tokens = query.tokens();
         boolean explicitAlias = query.kinds().contains(ItemKind.COMMAND);
 
+        if (!explicitAlias) return List.of();
         // If explicit alias with no tokens, show all commands
         if (explicitAlias && tokens.isEmpty()) {
             return buildAllCommands();
@@ -149,7 +178,7 @@ public final class CommandProvider implements Provider {
         List<Hit> hits = new ArrayList<>();
 
         // Built-in commands with fuzzy scoring
-        for (Command cmd : builtInCommands) {
+        for (Command cmd : BUILT_INS) {
             int score = scoreCommand(cmd, tokens);
             if (score >= 0) {
                 String subtitle = cmd.description() + (cmd.shortcut().isEmpty() ? "" : "  ·  " + cmd.shortcut());
@@ -163,10 +192,11 @@ public final class CommandProvider implements Provider {
             for (Map.Entry<String, String> entry : config.customCommands.entrySet()) {
                 String name = entry.getKey();
                 String cmdline = entry.getValue();
+                if (name == null || name.isBlank() || cmdline == null || cmdline.isBlank()) continue;
                 int score = scoreCustomCommand(name, cmdline, tokens);
                 if (score >= 0) {
                     String subtitle = "Custom command · " + cmdline;
-                    IndexItem item = new IndexItem(name, subtitle, name, ItemKind.COMMAND);
+                    IndexItem item = new IndexItem(name, subtitle, "custom:" + cmdline, ItemKind.COMMAND);
                     hits.add(new Hit(item, BASE_SCORE + score));
                 }
             }
@@ -180,7 +210,7 @@ public final class CommandProvider implements Provider {
 
     private List<Hit> buildAllCommands() {
         List<Hit> hits = new ArrayList<>();
-        for (Command cmd : builtInCommands) {
+        for (Command cmd : BUILT_INS) {
             String subtitle = cmd.description() + (cmd.shortcut().isEmpty() ? "" : "  ·  " + cmd.shortcut());
             IndexItem item = new IndexItem(cmd.name(), subtitle, cmd.name(), ItemKind.COMMAND);
             hits.add(new Hit(item, BASE_SCORE));
@@ -189,8 +219,9 @@ public final class CommandProvider implements Provider {
             for (Map.Entry<String, String> entry : config.customCommands.entrySet()) {
                 String name = entry.getKey();
                 String cmdline = entry.getValue();
+                if (name == null || name.isBlank() || cmdline == null || cmdline.isBlank()) continue;
                 String subtitle = "Custom command · " + cmdline;
-                IndexItem item = new IndexItem(name, subtitle, name, ItemKind.COMMAND);
+                IndexItem item = new IndexItem(name, subtitle, "custom:" + cmdline, ItemKind.COMMAND);
                 hits.add(new Hit(item, BASE_SCORE));
             }
         }
@@ -318,24 +349,19 @@ public final class CommandProvider implements Provider {
         return List.of();
     }
 
-    private static void runCmd(String... args) {
-        try {
-            new ProcessBuilder(args).start();
-        } catch (Exception e) {
-            System.err.println("[command] failed to run " + String.join(" ", args) + ": " + e.getMessage());
-        }
+    private static Path executable(String target) {
+        return switch (target) {
+            case "powershell.exe" -> SYSTEM.resolve("WindowsPowerShell/v1.0/powershell.exe");
+            case "regedit.exe" -> WINDOWS.resolve(target);
+            default -> SYSTEM.resolve(target);
+        };
     }
 
-    private static void runAdmin(String... args) {
-        try {
-            String[] rest = args.length > 1 ? java.util.Arrays.copyOfRange(args, 1, args.length) : new String[0];
-            ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-Command",
-                    "Start-Process -FilePath '" + args[0] + "' -ArgumentList '" +
-                            String.join(" ", rest).replace("'", "''") +
-                            "' -Verb RunAs");
-            pb.start();
-        } catch (Exception e) {
-            System.err.println("[command] failed to run admin " + String.join(" ", args) + ": " + e.getMessage());
-        }
+    private static boolean runCmd(String target, String... args) {
+        return ShellLauncher.open(executable(target).toString(), String.join(" ", args));
+    }
+
+    private static boolean runAdmin(String target, String... args) {
+        return ShellLauncher.openAsAdmin(executable(target).toString(), String.join(" ", args));
     }
 }

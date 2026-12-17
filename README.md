@@ -31,6 +31,24 @@ and privacy.
 
 **Your desktop. Everything within reach.**
 
+## Commands and privacy
+
+- Use `cmd settings` to open Windows Settings and `term cmd` for Command Prompt.
+  The command list also accepts `run` and `sys`. Disruptive, elevated and custom commands
+  ask for confirmation. Manage installed apps opens Windows Settings without deleting shortcuts.
+- Press Ctrl+Tab to toggle a preview. Text previews read at most 2 KiB and show up to 500 characters.
+- AI is off by default. Enable it in Settings → Search. A literal first word of
+  `ai`, `ask`, `chat` or `llm` followed by a space sends the prompt after a typing pause.
+  You do not need to press Enter. Auto mode can fall back from installed CLIs to the HTTP endpoint.
+  Select a specific backend to prevent fallback.
+- Clipboard recording is off by default. Enable it under Settings → Clipboard, then use
+  `clip` to browse copied text. Enter pastes the selection. Recording can include secrets.
+  Saving across restarts is a separate choice and uses Windows DPAPI for the current user.
+  Switching recording off does not delete existing files. Clear Lumen clipboard history removes
+  encrypted and legacy plaintext history from the Lumen data directory without clearing Windows' clipboard.
+- Upgrading from settings without a privacy version resets these opt-ins once. Save your
+  preferences to retain them.
+
 ## Quick start
 
 Requires JDK 21 (the build uses `maven.compiler.release=21`) and Maven 3.9+.
@@ -305,7 +323,8 @@ criteria and effort estimates:
 - [ ] UWP/Store apps, actions menu, launch feedback (P1)
 - [ ] Settings UI with live hotkey capture (P1)
 - [ ] Complete the Lumen visual identity in JavaFX (P1)
-- [ ] Clipboard history, content search, system commands (P2)
+- [x] Opt-in clipboard history and confirmed system commands
+- [ ] Document content search (P2)
 - [ ] Signed MSI, auto-update, CI (P2)
 
 ## License

@@ -2,13 +2,11 @@ package dev.lumen.ui;
 
 import dev.lumen.core.Hit;
 import dev.lumen.core.IndexItem;
-import dev.lumen.core.ItemKind;
 import javafx.animation.FadeTransition;
 import javafx.animation.TranslateTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.HBox;
@@ -18,7 +16,6 @@ import javafx.scene.layout.VBox;
 import javafx.scene.text.Font;
 import javafx.util.Duration;
 
-import java.awt.Desktop;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,11 +23,10 @@ import java.nio.file.Paths;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.Optional;
 
 /**
  * Preview pane for search results - shows file content, window info, etc.
- * Activated with Ctrl+P or Tab when result is selected.
+ * Activated with Ctrl+Tab when result is selected.
  */
 public final class ResultPreview {
 
@@ -110,6 +106,15 @@ public final class ResultPreview {
         return container;
     }
 
+    private Thread pending;
+    private long generation;
+
+    private void cancelPending() {
+        generation++;
+        if (pending != null) pending.interrupt();
+        pending = null;
+    }
+
     public void showPreview(Hit hit) {
         if (hit == null) {
             hide();
@@ -120,8 +125,23 @@ public final class ResultPreview {
         titleLabel.setText(item.title());
         subtitleLabel.setText(item.subtitle());
 
-        String preview = generatePreview(item);
-        contentArea.setText(preview);
+        cancelPending();
+        long request = generation;
+        contentArea.setText("Loading…");
+        pending = Thread.startVirtualThread(() -> {
+            String result;
+            try {
+                result = generatePreview(item);
+            } catch (RuntimeException ex) {
+                result = "Preview unavailable";
+            }
+            String text = result;
+            if (!Thread.currentThread().isInterrupted()) {
+                javafx.application.Platform.runLater(() -> {
+                    if (generation == request) contentArea.setText(text);
+                });
+            }
+        });
 
         if (!showing) {
             container.setManaged(true);
@@ -143,6 +163,8 @@ public final class ResultPreview {
     }
 
     public void hide() {
+        cancelPending();
+        contentArea.clear();
         if (showing) {
             container.setManaged(false);
             container.setVisible(false);
@@ -164,7 +186,7 @@ public final class ResultPreview {
             case WEB -> "Web search: " + item.path();
             case COMMAND -> "Command: " + item.title();
             case TERMINAL -> "Terminal: " + item.title();
-            default -> "No preview available";
+            case AI -> item.path();
         };
     }
 
@@ -194,23 +216,23 @@ public final class ResultPreview {
             sb.append("Modified: ").append(modified.atZone(ZoneId.systemDefault())
                     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))).append("\n\n");
 
-            // Try to read text content
-            String content = Files.readString(path);
-            if (!content.isEmpty()) {
-                // Show first 500 chars
-                String preview = content.substring(0, Math.min(500, content.length()));
-                sb.append("Content:\n").append(preview);
-                if (content.length() > 500) {
-                    sb.append("...");
-                }
-            } else {
-                sb.append("[Binary or empty file]");
-            }
-
+            if (Files.isRegularFile(path)) sb.append(readPreview(path));
         } catch (IOException e) {
             sb.append("Error reading file: ").append(e.getMessage());
         }
         return sb.toString();
+    }
+
+    static String readPreview(Path path) throws IOException {
+        try (var stream = Files.newInputStream(path)) {
+            byte[] bytes = stream.readNBytes(2048);
+            String content = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+            String excerpt = content.substring(0, Math.min(content.length(), 500));
+            if (excerpt.isEmpty() || excerpt.indexOf('\0') >= 0 || excerpt.indexOf('\ufffd') >= 0) {
+                return "[Binary or empty file]";
+            }
+            return "Content:\n" + excerpt + (content.length() > 500 ? "..." : "");
+        }
     }
 
     private String generateAppPreview(IndexItem item) {

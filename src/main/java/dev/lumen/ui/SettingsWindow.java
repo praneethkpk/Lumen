@@ -1,6 +1,7 @@
 package dev.lumen.ui;
 
 import dev.lumen.config.Config;
+import dev.lumen.providers.ClipboardProvider;
 import dev.lumen.core.IndexStore;
 import dev.lumen.core.UsageStore;
 import dev.lumen.platform.HotkeyManager;
@@ -35,13 +36,15 @@ public final class SettingsWindow {
     private final Stage stage;
     private final Stage ownerStage;
     private final Config config;
+    private final ClipboardProvider clipboard;
     private final IndexStore indexStore;
     private final UsageStore usageStore;
     private boolean capturingHotkey = false;
     private TextField hotkeyField;
     private Runnable settingsOverlayCallback = null;
 
-    public SettingsWindow(Stage owner, Config config, IndexStore indexStore, UsageStore usageStore) {
+    public SettingsWindow(Stage owner, Config config, IndexStore indexStore, UsageStore usageStore, ClipboardProvider clipboard) {
+        this.clipboard = clipboard;
         this.ownerStage = owner;
         this.config = config;
         this.indexStore = indexStore;
@@ -274,10 +277,62 @@ public final class SettingsWindow {
         VBox vbox = new VBox(8);
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
-        CheckBox enableAi = new CheckBox("Enable AI search (use with 'llm', 'ai', 'chat', 'ask')");
+        CheckBox enableAi = new CheckBox("Send prompts to the selected AI backend (use with 'llm', 'ai', 'chat', 'ask')");
         enableAi.setSelected(config.enableAISearch);
         enableAi.setOnAction(e -> config.enableAISearch = enableAi.isSelected());
-        Label aiHint = new Label("Any OpenAI-compatible endpoint works — see aiSearchBaseUrl in config.json.");
+
+        Label backendLabel = new Label("AI backend");
+        backendLabel.getStyleClass().add("field-label");
+        ComboBox<String> backendBox = new ComboBox<>();
+        backendBox.getItems().addAll(
+                "Auto — prefer an installed CLI",
+                "Codex — ChatGPT subscription",
+                "Claude — Claude Code subscription",
+                "HTTP endpoint — OpenAI-compatible URL");
+        backendBox.setValue(switch (config.aiBackend == null ? "auto" : config.aiBackend) {
+            case "codex" -> backendBox.getItems().get(1);
+            case "claude" -> backendBox.getItems().get(2);
+            case "free" -> backendBox.getItems().get(3);
+            default -> backendBox.getItems().get(0);
+        });
+        backendBox.setOnAction(e -> config.aiBackend = switch (backendBox.getSelectionModel().getSelectedIndex()) {
+            case 1 -> "codex";
+            case 2 -> "claude";
+            case 3 -> "free";
+            default -> "auto";
+        });
+
+        Label status = new Label(dev.lumen.ai.AiBackends.statusReport(config));
+        status.getStyleClass().add("field-hint");
+        status.setWrapText(true);
+
+        Button testBtn = new Button("Test AI");
+        Label testResult = new Label("");
+        testResult.getStyleClass().add("field-hint");
+        testResult.setWrapText(true);
+        testBtn.setOnAction(e -> {
+            testBtn.setDisable(true);
+            testResult.setText("Testing " + config.aiBackend + "…");
+            String backendId = config.aiBackend;
+            Thread.ofVirtual().name("lumen-ai-test").start(() -> {
+                String text;
+                try {
+                    text = dev.lumen.ai.AiBackends.test(config, backendId);
+                } catch (Exception ex) {
+                    text = "Failed: " + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
+                }
+                final String resultText = text;
+                javafx.application.Platform.runLater(() -> {
+                    testResult.setText(resultText);
+                    testBtn.setDisable(false);
+                });
+            });
+        });
+        HBox testRow = new HBox(10, testBtn, testResult);
+        testRow.setAlignment(Pos.CENTER_LEFT);
+
+        Label aiHint = new Label("Codex and Claude use your existing CLI subscription login. "
+                + "The HTTP endpoint uses aiSearchBaseUrl / aiSearchModel in config.json.");
         aiHint.getStyleClass().add("field-hint");
         aiHint.setWrapText(true);
 
@@ -296,7 +351,8 @@ public final class SettingsWindow {
         exclField.setPrefWidth(400);
         exclField.setMaxWidth(400);
 
-        vbox.getChildren().addAll(enableAi, aiHint, rootsLabel, rootsField, exclLabel, exclField);
+        vbox.getChildren().addAll(enableAi, backendLabel, backendBox, status, testRow,
+                aiHint, rootsLabel, rootsField, exclLabel, exclField);
 
         return new TitledPane("Search", vbox);
     }
@@ -305,8 +361,13 @@ public final class SettingsWindow {
         VBox vbox = new VBox(8);
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
+        CheckBox capture = new CheckBox("Record copied text for clip searches (may include secrets)");
+        capture.setSelected(config.enableClipboardHistory);
+        capture.setOnAction(e -> config.enableClipboardHistory = capture.isSelected());
+
         // Persist clipboard history
-        CheckBox persistClipboard = new CheckBox("Persist clipboard history across restarts");
+        CheckBox persistClipboard = new CheckBox("Save new clipboard history encrypted with Windows DPAPI");
+        persistClipboard.disableProperty().bind(capture.selectedProperty().not());
         persistClipboard.setSelected(config.persistClipboardHistory);
         persistClipboard.setOnAction(e -> config.persistClipboardHistory = persistClipboard.isSelected());
 
@@ -318,7 +379,22 @@ public final class SettingsWindow {
             System.out.println("Max clipboard entries set to: " + val);
         });
 
-        vbox.getChildren().addAll(persistClipboard, maxClipLabel, maxClipSpinner);
+        Button clear = new Button("Clear Lumen clipboard history…");
+        Label outcome = new Label();
+        clear.setOnAction(e -> {
+            Alert prompt = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Delete Lumen history, including older unencrypted copies? Your Windows clipboard will stay intact.",
+                    ButtonType.CANCEL, ButtonType.OK);
+            prompt.initOwner(stage);
+            if (prompt.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+            try {
+                clipboard.clearHistory();
+                outcome.setText("History cleared");
+            } catch (java.io.IOException ex) {
+                outcome.setText("Some history files could not be removed.");
+            }
+        });
+        vbox.getChildren().addAll(capture, persistClipboard, maxClipLabel, maxClipSpinner, clear, outcome);
 
         return new TitledPane("Clipboard", vbox);
     }

@@ -62,7 +62,9 @@ public final class Config {
     public String freeLLMApiKey = "";
 
     /** Enable AI search (routes `llm`/`ai`/`chat`/`ask` queries to the configured model). */
-    public boolean enableAISearch = true;
+    public volatile boolean enableAISearch = false;
+    // Older releases serialized true even when the user never opted in.
+    public int privacyVersion = 1;
 
     /**
      * OpenAI-compatible chat-completions endpoint used by AI search.
@@ -76,11 +78,31 @@ public final class Config {
     /** Model name sent to {@link #aiSearchBaseUrl}. */
     public String aiSearchModel = "openai";
 
-    /** Maximum clipboard history entries to keep. */
-    public int maxClipboardHistory = 50;
+    /**
+     * Which backend answers AI queries: {@code auto}, {@code codex}, {@code claude} or
+     * {@code free}. {@code auto} prefers a signed-in Codex CLI, then Claude Code, then the
+     * HTTP endpoint.
+     */
+    public String aiBackend = "auto";
 
-    /** Whether to persist clipboard history across restarts. */
-    public boolean persistClipboardHistory = true;
+    /** Optional explicit path to the Codex CLI executable/script (blank = auto-detect). */
+    public String aiCodexPath = "";
+
+    /** Optional explicit path to the Claude Code CLI executable/script (blank = auto-detect). */
+    public String aiClaudePath = "";
+
+    /** How long a CLI AI answer may take before the process is stopped. */
+    public int aiTimeoutSeconds = 60;
+
+    /** Longest AI answer kept and shown in the result preview. */
+    public int aiMaxOutputChars = 1200;
+
+    /** Maximum clipboard history entries to keep. */
+    public volatile int maxClipboardHistory = 50;
+
+    /** Reading copied text and persisting history require separate consent. */
+    public volatile boolean enableClipboardHistory = false;
+    public volatile boolean persistClipboardHistory = false;
 
     /** User-defined custom commands (name -> command line). */
     public java.util.Map<String, String> customCommands = new java.util.LinkedHashMap<>();
@@ -105,13 +127,26 @@ public final class Config {
         return dataDir().resolve("config.json");
     }
 
+    static Config readSettings(Path file) throws IOException {
+        var mapper = Json.mapper();
+        var node = mapper.readTree(file.toFile());
+        Config loaded = mapper.treeToValue(node, Config.class);
+        if (node.path("privacyVersion").asInt() < 1) {
+            loaded.enableAISearch = false;
+            loaded.enableClipboardHistory = false;
+            loaded.persistClipboardHistory = false;
+            loaded.privacyVersion = 1;
+        }
+        return loaded;
+    }
+
     public static Config load() {
         migrateLegacyDataDir();
         Path file = new Config().configPath();
         ObjectMapper mapper = Json.mapper();
         try {
             if (Files.isRegularFile(file)) {
-                Config loaded = mapper.readValue(file.toFile(), Config.class);
+                Config loaded = readSettings(file);
                 loaded.sanitize();
                 return loaded;
             }
@@ -195,6 +230,26 @@ public final class Config {
         }
         if (aiSearchModel == null || aiSearchModel.isBlank()) {
             aiSearchModel = "openai";
+        }
+        if (aiBackend == null || aiBackend.isBlank()) {
+            aiBackend = "auto";
+        }
+        aiBackend = aiBackend.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!aiBackend.equals("auto") && !aiBackend.equals("codex")
+                && !aiBackend.equals("claude") && !aiBackend.equals("free")) {
+            aiBackend = "auto";
+        }
+        if (aiCodexPath == null) {
+            aiCodexPath = "";
+        }
+        if (aiClaudePath == null) {
+            aiClaudePath = "";
+        }
+        if (aiTimeoutSeconds < 5 || aiTimeoutSeconds > 300) {
+            aiTimeoutSeconds = 60;
+        }
+        if (aiMaxOutputChars < 100 || aiMaxOutputChars > 10_000) {
+            aiMaxOutputChars = 1200;
         }
     }
 

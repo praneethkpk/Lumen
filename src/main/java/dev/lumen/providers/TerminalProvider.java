@@ -1,130 +1,66 @@
 package dev.lumen.providers;
 
-import dev.lumen.config.Config;
 import dev.lumen.core.FuzzyMatcher;
 import dev.lumen.core.Hit;
 import dev.lumen.core.IndexItem;
 import dev.lumen.core.ItemKind;
 import dev.lumen.core.SearchQuery;
 import dev.lumen.core.SearchText;
+import dev.lumen.platform.ShellLauncher;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
  * Terminal launcher provider.
  *
- * <p>Launches terminals (Windows Terminal, cmd, PowerShell, Git Bash, etc.) and optionally
- * runs commands in them. Results appear when the user types {@code term}, {@code terminal},
- * {@code shell}, or {@code wt} prefix, or when the query matches a terminal name.
+ * <p>Search installed terminals by name or browse them with term, terminal or shell.
+ * Only known executable IDs can be launched. Query text is never passed to a shell.
  */
 public final class TerminalProvider implements Provider {
 
     private static final int BASE_SCORE = 7500; // Below commands, above web
 
-    private final Config config;
-    private final List<Terminal> terminals;
+    private static final List<Terminal> terminals = buildTerminals();
 
-    public TerminalProvider(Config config) {
-        this.config = config;
-        this.terminals = buildTerminals();
-    }
+    record Terminal(String id, String name, String description, Path executable, List<String> aliases) {}
 
-    private List<Terminal> buildTerminals() {
+    private static List<Terminal> buildTerminals() {
         List<Terminal> list = new ArrayList<>();
-
-        // Windows Terminal (modern, recommended)
-        if (isWindowsTerminalAvailable()) {
-            list.add(new Terminal(
-                    "wt",
-                    "Windows Terminal",
-                    "Modern terminal with tabs, panes, profiles",
-                    "wt",
-                    List.of("wt", "windows terminal", "terminal"),
-                    () -> runCmd(List.of("wt.exe")),
-                    (cmd) -> runWindowsTerminalCommand(cmd)
-            ));
-        }
-
-        // Command Prompt
-        list.add(new Terminal(
-                "cmd",
-                "Command Prompt",
-                "Classic Windows command interpreter",
-                "cmd.exe",
-                List.of("cmd", "command prompt", "dos"),
-                () -> runCmd(List.of("cmd.exe")),
-                (cmd) -> runCmd(List.of("cmd.exe", "/k", cmd))
-        ));
-
-        // PowerShell
-        list.add(new Terminal(
-                "powershell",
-                "PowerShell",
-                "Windows PowerShell 5.1",
-                "powershell.exe",
-                List.of("ps", "powershell", "ps5"),
-                () -> runCmd(List.of("powershell.exe")),
-                (cmd) -> runCmd(List.of("powershell.exe", "-NoExit", "-Command", cmd))
-        ));
-
-        // PowerShell 7+ (if installed)
-        if (isPowerShell7Available()) {
-            list.add(new Terminal(
-                    "pwsh",
-                    "PowerShell 7+",
-                    "Cross-platform PowerShell (Core)",
-                    "pwsh.exe",
-                    List.of("pwsh", "ps7", "powershell 7", "powershell core"),
-                    () -> runCmd(List.of("pwsh.exe")),
-                    (cmd) -> runCmd(List.of("pwsh.exe", "-NoExit", "-Command", cmd))
-            ));
-        }
-
-        // Git Bash (if installed)
-        if (isGitBashAvailable()) {
-            list.add(new Terminal(
-                    "gitbash",
-                    "Git Bash",
-                    "Bash terminal from Git for Windows",
-                    "bash.exe",
-                    List.of("bash", "git bash", "git-bash"),
-                    () -> {
-                        String programFiles = System.getenv("ProgramFiles");
-                        String bashPath = programFiles != null ? programFiles + "\\Git\\bin\\bash.exe" : "bash.exe";
-                        return runCmd(List.of(bashPath, "--login", "-i"));
-                    },
-                    (cmd) -> runGitBashCommand(cmd)
-            ));
-        }
-
-        // WSL (if installed)
-        if (isWslAvailable()) {
-            list.add(new Terminal(
-                    "wsl",
-                    "WSL",
-                    "Windows Subsystem for Linux",
-                    "wsl.exe",
-                    List.of("wsl", "ubuntu", "linux"),
-                    () -> runCmd(List.of("wsl.exe")),
-                    (cmd) -> runCmd(List.of("wsl.exe", "-e", "bash", "-c", cmd))
-            ));
-        }
-
-        return list;
+        Path system = Path.of(System.getenv("SystemRoot"), "System32");
+        list.add(new Terminal("cmd", "Command Prompt", "Windows command interpreter",
+                system.resolve("cmd.exe"), List.of("cmd", "dos")));
+        list.add(new Terminal("powershell", "PowerShell", "Windows PowerShell",
+                system.resolve("WindowsPowerShell/v1.0/powershell.exe"), List.of("ps", "ps5")));
+        addInstalled(list, "wt", "Windows Terminal", "LOCALAPPDATA", "Microsoft/WindowsApps/wt.exe");
+        addInstalled(list, "pwsh", "PowerShell 7", "ProgramFiles", "PowerShell/7/pwsh.exe", "ps7");
+        addInstalled(list, "gitbash", "Git Bash", "ProgramFiles", "Git/git-bash.exe", "bash");
+        addInstalled(list, "gitbash", "Git Bash", "ProgramFiles(x86)", "Git/git-bash.exe", "bash");
+        addInstalled(list, "gitbash", "Git Bash", "LOCALAPPDATA", "Programs/Git/git-bash.exe", "bash");
+        addInstalled(list, "wsl", "WSL", "SystemRoot", "System32/wsl.exe", "linux", "ubuntu");
+        return List.copyOf(list);
     }
 
-    record Terminal(
-            String id,
-            String name,
-            String description,
-            String executable,
-            List<String> aliases,
-            java.util.function.Supplier<Runnable> launcher,
-            java.util.function.Function<String, Runnable> commandRunner
-    ) {}
+    private static void addInstalled(List<Terminal> list, String id, String name, String base,
+                                     String relative, String... aliases) {
+        String root = System.getenv(base);
+        if (root == null || list.stream().anyMatch(t -> t.id().equals(id))) return;
+        Path executable = Path.of(root, relative);
+        if (Files.exists(executable, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            list.add(new Terminal(id, name, "Terminal", executable, List.of(aliases)));
+        }
+    }
+
+    public static java.util.Optional<Path> executable(String id) {
+        return terminals.stream().filter(t -> t.id().equals(id)).map(Terminal::executable).findFirst();
+    }
+
+    public static boolean launch(String id) {
+        return executable(id).map(path -> ShellLauncher.open(path.toString())).orElse(false);
+    }
 
     @Override
     public String id() {
@@ -133,7 +69,7 @@ public final class TerminalProvider implements Provider {
 
     @Override
     public List<String> aliases() {
-        return List.of("term", "terminal", "shell", "wt", "cmd", "ps", "powershell", "bash", "wsl");
+        return List.of("term", "terminal", "shell");
     }
 
     @Override
@@ -161,6 +97,7 @@ public final class TerminalProvider implements Provider {
         List<String> tokens = query.tokens();
         boolean explicitAlias = query.kinds().contains(ItemKind.TERMINAL);
 
+        if (!explicitAlias && (!query.kinds().isEmpty() || tokens.isEmpty())) return List.of();
         // If explicit alias with no tokens, show all terminals
         if (explicitAlias && tokens.isEmpty()) {
             return buildAllTerminals();
@@ -270,92 +207,4 @@ public final class TerminalProvider implements Provider {
         return totalScore;
     }
 
-    private boolean isWindowsTerminalAvailable() {
-        try {
-            // Check for Windows Terminal in common locations
-            String localAppData = System.getenv("LOCALAPPDATA");
-            if (localAppData != null) {
-                String wtPath = localAppData + "\\Microsoft\\WindowsApps\\wt.exe";
-                if (java.nio.file.Files.exists(java.nio.file.Path.of(wtPath))) {
-                    return true;
-                }
-            }
-            // Also check via where command
-            Process p = new ProcessBuilder("where", "wt.exe").start();
-            return p.waitFor() == 0;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private boolean isPowerShell7Available() {
-        try {
-            Process p = new ProcessBuilder("where", "pwsh.exe").start();
-            return p.waitFor() == 0;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private boolean isGitBashAvailable() {
-        try {
-            String programFiles = System.getenv("ProgramFiles");
-            if (programFiles != null) {
-                String bashPath = programFiles + "\\Git\\bin\\bash.exe";
-                if (java.nio.file.Files.exists(java.nio.file.Path.of(bashPath))) {
-                    return true;
-                }
-            }
-            String programFilesX86 = System.getenv("ProgramFiles(x86)");
-            if (programFilesX86 != null) {
-                String bashPath = programFilesX86 + "\\Git\\bin\\bash.exe";
-                if (java.nio.file.Files.exists(java.nio.file.Path.of(bashPath))) {
-                    return true;
-                }
-            }
-            Process p = new ProcessBuilder("where", "bash.exe").start();
-            return p.waitFor() == 0;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private boolean isWslAvailable() {
-        try {
-            Process p = new ProcessBuilder("where", "wsl.exe").start();
-            return p.waitFor() == 0;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private static Runnable runCmd(List<String> args) {
-        return () -> {
-            try {
-                new ProcessBuilder(args).start();
-            } catch (Exception e) {
-                System.err.println("[terminal] failed to run " + String.join(" ", args) + ": " + e.getMessage());
-            }
-        };
-    }
-
-    private void runWindowsTerminal(List<String> args) {
-        runCmd(List.of("wt.exe")).run();
-    }
-
-    private Runnable runWindowsTerminalCommand(String cmd) {
-        return runCmd(List.of("wt.exe", "-d", ".", "powershell.exe", "-NoExit", "-Command", cmd));
-    }
-
-    private void runGitBash(List<String> args) {
-        String programFiles = System.getenv("ProgramFiles");
-        String bashPath = programFiles != null ? programFiles + "\\Git\\bin\\bash.exe" : "bash.exe";
-        runCmd(List.of(bashPath)).run();
-    }
-
-    private Runnable runGitBashCommand(String cmd) {
-        String programFiles = System.getenv("ProgramFiles");
-        String bashPath = programFiles != null ? programFiles + "\\Git\\bin\\bash.exe" : "bash.exe";
-        return runCmd(List.of(bashPath, "--login", "-i", "-c", cmd + "; exec bash"));
-    }
 }

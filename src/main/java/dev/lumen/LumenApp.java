@@ -46,6 +46,8 @@ import java.util.List;
 public final class LumenApp extends Application {
 
     private Config config;
+    private ClipboardProvider clipboardProvider;
+    private FreeLLMProvider aiProvider;
     private IndexStore index;
     private UsageStore usage;
     private Indexer indexer;
@@ -70,13 +72,14 @@ public final class LumenApp extends Application {
         providers.add(new CalculatorProvider());
         providers.add(new IndexProvider(index, usage, config));
         providers.add(new WindowProvider());
-        providers.add(new ClipboardProvider(config));
+        clipboardProvider = new ClipboardProvider(config);
+        providers.add(clipboardProvider);
         providers.add(new CommandProvider(config));
-        providers.add(new TerminalProvider(config));
+        providers.add(new TerminalProvider());
         if (EverythingProvider.isAvailable()) {
             providers.add(new EverythingProvider(config, usage));
         }
-        FreeLLMProvider aiProvider = new FreeLLMProvider(config);
+        aiProvider = new FreeLLMProvider(config);
         providers.add(aiProvider);
         providers.add(new WebSearchProvider(config));
 
@@ -135,7 +138,7 @@ public final class LumenApp extends Application {
         }
 
         // Create settings window (needs overlay for hotkey callback)
-        SettingsWindow settingsWindow = new SettingsWindow(stage, config, index, usage);
+        SettingsWindow settingsWindow = new SettingsWindow(stage, config, index, usage, clipboardProvider);
 
         // AWT (SystemTray) pulls in its own toolkit; keep it off the critical path.
         // Restart needs the packaged app image; in a development run the item stays disabled.
@@ -220,6 +223,7 @@ public final class LumenApp extends Application {
         }
         HotkeyManager.uninstall();
         TrayManager.uninstall();
+        stopProviders();
         usage.shutdown();
         index.flush();
         InstanceGuard.release();
@@ -239,6 +243,7 @@ public final class LumenApp extends Application {
         String appPath = System.getProperty("jpackage.app-path");
         HotkeyManager.uninstall();
         TrayManager.uninstall();
+        stopProviders();
         usage.shutdown();
         index.flush();
         InstanceGuard.release();
@@ -254,9 +259,15 @@ public final class LumenApp extends Application {
         System.exit(0);
     }
 
+    private void stopProviders() {
+        if (clipboardProvider != null) clipboardProvider.shutdown();
+        if (aiProvider != null) aiProvider.shutdown();
+    }
+
     @Override
     public void stop() {
         HotkeyManager.uninstall();
+        stopProviders();
         usage.shutdown();
         index.flush();
         InstanceGuard.release();

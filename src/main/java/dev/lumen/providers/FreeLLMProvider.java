@@ -1,27 +1,20 @@
 package dev.lumen.providers;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.lumen.ai.AiBackend;
+import dev.lumen.ai.AiBackends;
 import dev.lumen.config.Config;
 import dev.lumen.core.Hit;
 import dev.lumen.core.IndexItem;
 import dev.lumen.core.ItemKind;
 import dev.lumen.core.SearchQuery;
-import dev.lumen.util.Json;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -29,24 +22,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
- * AI answers via any OpenAI-compatible chat-completions endpoint.
+ * AI answers via a local subscription CLI (Codex or Claude Code) or an OpenAI-compatible
+ * endpoint, whichever is available and selected.
  *
  * <p>Queries are routed here by a leading {@code llm}, {@code ai}, {@code chat} or
  * {@code ask} token; the rest of the query is sent to the model and the reply is shown
  * as a single result (Enter copies it).
  *
- * <p>The endpoint and model are configurable ({@code aiSearchBaseUrl} / {@code aiSearchModel})
- * with a keyless public default so the feature works out of the box. The HTTP call runs on a
- * daemon worker thread: a keystroke only kicks off the request, and when the answer arrives the
- * overlay is asked to refresh. Results are cached per query, and identical in-flight requests
- * are coalesced.
+ * <p>While an answer is being generated a lightweight "Asking …" placeholder is returned so the
+ * overlay stays responsive. A new query supersedes the previous one and stops its process.
+ * Results are cached per query and backend configuration.
  */
 public final class FreeLLMProvider implements Provider {
-
-    private static final String SYSTEM_PROMPT =
-            "You are Lumen, a concise desktop search assistant. "
-            + "Answer the user's question directly in plain text, in at most three short sentences. "
-            + "Do not use markdown headings or code fences.";
 
     private static final int MAX_CACHE_ENTRIES = 40;
 
@@ -54,20 +41,17 @@ public final class FreeLLMProvider implements Provider {
     private static final long DEBOUNCE_MS = 400;
 
     private final Config config;
-    private final ObjectMapper mapper = Json.mapper();
-    private final HttpClient client = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(6))
-            .build();
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "lumen-ai");
+        Thread thread = new Thread(runnable, "lumen-ai-debounce");
         thread.setDaemon(true);
         return thread;
     });
+    private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
 
     /** The debounced request waiting for the user to stop typing. */
     private volatile ScheduledFuture<?> pending;
 
-    /** Query -> results. LRU so memory stays bounded. */
+    /** Full cache key -> results. LRU so memory stays bounded. */
     private final Map<String, List<Hit>> cache = Collections.synchronizedMap(
             new LinkedHashMap<>(16, 0.75f, true) {
                 @Override
@@ -76,7 +60,11 @@ public final class FreeLLMProvider implements Provider {
                 }
             });
 
+    private final Object lock = new Object();
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
+    private long generation;
+    private String activeKey;
+    private Process activeProcess;
 
     /** Invoked (on the worker thread) with the query when a new answer is ready. */
     private volatile Consumer<String> onAnswer;
@@ -106,6 +94,26 @@ public final class FreeLLMProvider implements Provider {
     }
 
     @Override
+    public boolean explicitOnly() { return true; }
+
+    @Override
+    public void cancelPending() {
+        synchronized (lock) {
+            generation++;
+            if (pending != null) pending.cancel(false);
+        }
+    }
+
+    public void shutdown() {
+        cancelPending();
+        scheduler.shutdownNow();
+        workers.shutdownNow();
+        synchronized (lock) {
+            if (activeProcess != null) activeProcess.destroyForcibly();
+        }
+    }
+
+    @Override
     public int order() {
         return 900;
     }
@@ -125,27 +133,31 @@ public final class FreeLLMProvider implements Provider {
             return List.of();
         }
 
-        List<Hit> cached = cache.get(question);
+        AiBackend backend = AiBackends.resolve(config, AiBackends.all(config));
+        if (!backend.available()) {
+            return List.of(notConfiguredHit());
+        }
+
+        String key = cacheKey(question, backend);
+        List<Hit> cached = cache.get(key);
         if (cached != null) {
             return cached;
         }
-        if (inFlight.contains(question)) {
-            return List.of();
-        }
 
-        // Coalesce keystrokes: only the query the user settles on is sent to the model.
-        ScheduledFuture<?> waiting = pending;
-        if (waiting != null && !waiting.isDone()) {
-            waiting.cancel(false);
-        }
-        pending = scheduler.schedule(() -> {
-            if (inFlight.add(question)) {
-                fetchAndCache(question);
+        synchronized (lock) {
+            if (!config.enableAISearch || key.equals(activeKey)) {
+                return List.of(placeholder(backend));
             }
-        }, DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+            ScheduledFuture<?> waiting = pending;
+            if (waiting != null && !waiting.isDone()) {
+                waiting.cancel(false);
+            }
+            long request = ++generation;
+            pending = scheduler.schedule(() -> startFetch(question, backend, key, request), DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+        }
 
         // The answer arrives asynchronously; the overlay refreshes when it does.
-        return List.of();
+        return List.of(placeholder(backend));
     }
 
     @Override
@@ -153,99 +165,107 @@ public final class FreeLLMProvider implements Provider {
         return search(SearchQuery.parse(query));
     }
 
-    private void fetchAndCache(String question) {
-        List<Hit> hits = List.of();
-        try {
-            hits = fetch(question);
-        } catch (Exception e) {
-            System.err.println("[ai] request failed: " + e.getMessage());
-        } finally {
-            cache.put(question, hits);
-            inFlight.remove(question);
-        }
+    private void startFetch(String question, AiBackend backend, String key, long request) {
+        workers.submit(() -> {
+            synchronized (lock) {
+                if (!config.enableAISearch || generation != request || key.equals(activeKey)) {
+                    return;
+                }
+                // Supersede whatever was running: the user moved on.
+                Process previous = activeProcess;
+                activeProcess = null;
+                if (previous != null) {
+                    previous.destroyForcibly();
+                }
+                activeKey = key;
+                inFlight.clear();
+                inFlight.add(key);
+            }
 
-        Consumer<String> listener = onAnswer;
-        if (listener != null) {
-            listener.accept(question);
-        }
+            List<Hit> hits;
+            try {
+                long timeoutMs = Math.max(5, config.aiTimeoutSeconds) * 1000L;
+                String answer = backend.complete(question, timeoutMs, process -> {
+                    boolean stale;
+                    synchronized (lock) {
+                        stale = !key.equals(activeKey);
+                        if (!stale) {
+                            activeProcess = process;
+                        }
+                    }
+                    if (stale) {
+                        process.destroyForcibly();
+                    }
+                });
+                hits = List.of(answerHit(backend, truncate(answer)));
+            } catch (Exception e) {
+                synchronized (lock) {
+                    if (!key.equals(activeKey)) {
+                        return; // superseded by a newer query; don't cache or refresh
+                    }
+                }
+                String message = e.getMessage() == null || e.getMessage().isBlank()
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                System.err.println("[ai] request failed: " + message);
+                hits = List.of(errorHit(backend, message));
+            }
+
+            synchronized (lock) {
+                if (!key.equals(activeKey)) {
+                    return; // superseded while finishing; the newer request owns the slot now
+                }
+                activeKey = null;
+                activeProcess = null;
+                inFlight.remove(key);
+            }
+            cache.put(key, hits);
+            Consumer<String> listener = onAnswer;
+            if (listener != null) {
+                listener.accept(question);
+            }
+        });
     }
 
-    private List<Hit> fetch(String question) throws Exception {
-        String baseUrl = config.aiSearchBaseUrl == null ? "" : config.aiSearchBaseUrl.trim();
-        if (baseUrl.isEmpty()) {
-            return List.of();
-        }
-        String model = config.aiSearchModel == null || config.aiSearchModel.isBlank()
-                ? "openai" : config.aiSearchModel.trim();
-
-        ObjectNode body = mapper.createObjectNode();
-        body.put("model", model);
-        ArrayNode messages = body.putArray("messages");
-        messages.addObject().put("role", "system").put("content", SYSTEM_PROMPT);
-        messages.addObject().put("role", "user").put("content", question);
-        body.put("max_tokens", 300);
-        body.put("temperature", 0.3);
-
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl))
-                .timeout(Duration.ofSeconds(30))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
-
-        String apiKey = config.freeLLMApiKey == null ? "" : config.freeLLMApiKey.trim();
-        if (!apiKey.isEmpty()) {
-            builder.header("Authorization", "Bearer " + apiKey);
-        }
-
-        HttpResponse<String> response = client.send(builder.build(),
-                HttpResponse.BodyHandlers.ofString());
-
-        if (response.statusCode() != 200) {
-            System.err.println("[ai] endpoint returned " + response.statusCode()
-                    + " for " + baseUrl);
-            return List.of();
-        }
-
-        String answer = extractAnswer(response.body());
-        if (answer == null || answer.isBlank()) {
-            return List.of();
-        }
-        return List.of(toHit(answer.trim(), model));
+    private String cacheKey(String question, AiBackend backend) {
+        return backend.id() + "|" + backend.location() + "|" + config.aiSearchBaseUrl + "|"
+                + config.aiSearchModel + "|" + question;
     }
 
-    private Hit toHit(String answer, String model) {
+    private Hit placeholder(AiBackend backend) {
+        IndexItem item = new IndexItem("Asking " + backend.shortName() + "…",
+                backend.label(), "", ItemKind.AI);
+        return new Hit(item, 1000);
+    }
+
+    private Hit notConfiguredHit() {
+        IndexItem item = new IndexItem("AI isn't set up",
+                "Install Codex or Claude Code, or set an endpoint in Settings → Search",
+                "", ItemKind.AI);
+        return new Hit(item, 1000);
+    }
+
+    private Hit errorHit(AiBackend backend, String message) {
+        String title = "AI request failed";
+        IndexItem item = new IndexItem(title, backend.label() + " · " + message, message, ItemKind.AI);
+        return new Hit(item, 1000);
+    }
+
+    private Hit answerHit(AiBackend backend, String answer) {
         String firstLine = answer.lines()
                 .map(String::trim)
                 .filter(line -> !line.isEmpty())
                 .findFirst()
                 .orElse(answer);
         String title = firstLine.length() > 120 ? firstLine.substring(0, 117) + "…" : firstLine;
-        IndexItem item = new IndexItem(title, "AI answer · " + model, answer, ItemKind.AI);
-        // Routed queries only reach this provider, so a single high-scoring hit is enough.
+        IndexItem item = new IndexItem(title, "AI answer · " + backend.label(), answer, ItemKind.AI);
         return new Hit(item, 1000);
     }
 
-    /** Reads choices[0].message.content from an OpenAI-compatible response. */
-    private String extractAnswer(String body) {
-        try {
-            JsonNode root = mapper.readTree(body);
-            JsonNode content = root.path("choices").path(0).path("message").path("content");
-            if (content.isTextual()) {
-                return content.asText();
-            }
-            // Some servers return content as an array of parts.
-            if (content.isArray()) {
-                StringBuilder text = new StringBuilder();
-                for (JsonNode part : content) {
-                    if (part.path("text").isTextual()) {
-                        text.append(part.path("text").asText());
-                    }
-                }
-                return text.toString();
-            }
-        } catch (Exception e) {
-            System.err.println("[ai] could not parse response: " + e.getMessage());
+    private String truncate(String answer) {
+        int max = Math.max(100, config.aiMaxOutputChars);
+        if (answer.length() <= max) {
+            return answer;
         }
-        return null;
+        return answer.substring(0, max - 1).stripTrailing() + "…";
     }
 }

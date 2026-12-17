@@ -34,8 +34,29 @@ public final class SearchEngine {
         this.usage = usage;
     }
 
+    public void cancelPending() {
+        for (Provider provider : providers) {
+            if (provider.explicitOnly()) provider.cancelPending();
+        }
+    }
+
     public List<Hit> search(String rawQuery) {
         SearchQuery parsed = SearchQuery.parse(rawQuery);
+
+        // Use the raw prefix and prompt, preserving punctuation and case.
+        String[] parts = parsed.raw().strip().split("\\s+", 2);
+        for (Provider provider : providers) {
+            if (!provider.explicitOnly()) continue;
+            provider.cancelPending();
+            if (provider.aliases().stream().anyMatch(parts[0]::equalsIgnoreCase)) {
+                try {
+                    return parts.length == 2 ? provider.search(parts[1]) : List.of();
+                } catch (RuntimeException ex) {
+                    System.err.println("[search] explicit provider failed: " + provider.id());
+                    return List.of();
+                }
+            }
+        }
 
         // Check for recent alias at the start and get hours
         Integer recentHours = parsed.recentHours();
@@ -48,6 +69,7 @@ public final class SearchEngine {
 
         if (parsed.isEmpty()) {
             for (Provider provider : providers) {
+                if (provider.explicitOnly()) continue;
                 List<Hit> hits = provider.initial();
                 if (!hits.isEmpty()) {
                     return hits;
@@ -70,6 +92,7 @@ public final class SearchEngine {
 
         Map<String, Hit> best = new LinkedHashMap<>(64);
         for (Provider provider : providers) {
+            if (provider.explicitOnly()) continue;
             if (route != null && provider != route.provider()) {
                 continue;
             }
@@ -144,6 +167,7 @@ public final class SearchEngine {
         }
         String first = query.tokens().get(0);
         for (Provider provider : providers) {
+            if (provider.explicitOnly()) continue;
             for (String alias : provider.aliases()) {
                 if (first.equals(SearchText.normalize(alias))) {
                     SearchQuery routed = query.withoutFirstToken()

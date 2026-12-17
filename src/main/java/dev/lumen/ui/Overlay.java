@@ -135,8 +135,8 @@ public final class Overlay {
         this.rebuilding = rebuilding;
         this.truncated = truncated;
         this.hideOnFocusLoss = hideOnFocusLoss;
-        this.launcher = new ResultLauncher(this::hide, this::show, this::showError,
-                Overlay::copyToClipboard, usage);
+        this.launcher = new ResultLauncher(this::dismissForAction, this::show, this::showError,
+                Overlay::copyToClipboard);
         this.resultActions = new ResultActions(launcher, usage::record, usage);
     }
 
@@ -330,6 +330,9 @@ public final class Overlay {
         // The list must be able to give up width when the action sheet takes a column.
         list.setMinWidth(0);
         list.setMaxWidth(Double.MAX_VALUE);
+        list.getSelectionModel().selectedItemProperty().addListener((obs, previous, selected) -> {
+            if (preview.isShowing() && selected != null) preview.showPreview(selected);
+        });
         body.getChildren().addAll(list, preview.getContainer());
 
         shell.getChildren().addAll(searchPill, divider, errorBanner, suggestionsList, body, footer);
@@ -404,7 +407,7 @@ public final class Overlay {
     private static VBox emptyState() {
         Label title = new Label("No results");
         title.getStyleClass().add("empty");
-        Label hint = new Label("Try an app name, a file, or start with “llm” to ask.");
+        Label hint = new Label("Try an app name, a file, or “cmd settings”.");
         hint.getStyleClass().add("empty-hint");
         VBox box = new VBox(2, title, hint);
         box.setAlignment(Pos.CENTER);
@@ -500,21 +503,9 @@ public final class Overlay {
                     launcher.open(item.path());
                 }
             }
-            case CLIPBOARD -> {
-                hide();
-                launcher.paste(item.path());
-            }
-            case COMMAND -> {
-                // Command execution is handled by CommandProvider's action
-                // The launcher.runCommand is called but the actual execution
-                // happens when the CommandProvider creates the Hit
-                hide();
-                launcher.runCommand(item.title());
-            }
-            case TERMINAL -> {
-                hide();
-                launcher.openTerminal(item.title());
-            }
+            case CLIPBOARD -> launcher.paste(item.path());
+            case COMMAND, TERMINAL, AI -> resultActions.forItem(item).stream()
+                    .findFirst().ifPresent(action -> action.handler().run());
         }
     }
 
@@ -643,13 +634,8 @@ public final class Overlay {
             list.getSelectionModel().select(target);
             list.scrollTo(target);
 
-            // Update preview if showing
-            if (preview.isShowing()) {
-                Hit hit = list.getSelectionModel().getSelectedItem();
-                if (hit != null) {
-                    preview.showPreview(hit);
-                }
-            }
+        } else {
+            preview.hide();
         }
 
         StringBuilder status = new StringBuilder();
@@ -880,7 +866,14 @@ public final class Overlay {
         }
     }
 
+    private void dismissForAction() {
+        // Release focus before showing a confirmation or sending Ctrl+V to another app.
+        stage.hide();
+        hide();
+    }
+
     public void hide() {
+        engine.cancelPending();
         foregroundPoll.stop();
         awayTicks = 0;
         if (stage.isShowing()) {

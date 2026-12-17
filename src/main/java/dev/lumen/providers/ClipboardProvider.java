@@ -1,5 +1,6 @@
 package dev.lumen.providers;
 
+import com.sun.jna.platform.win32.Crypt32Util;
 import dev.lumen.config.Config;
 import dev.lumen.core.FuzzyMatcher;
 import dev.lumen.core.Hit;
@@ -33,31 +34,38 @@ import java.util.Set;
  */
 public final class ClipboardProvider implements Provider {
 
-    private static final int DEFAULT_MAX_HISTORY = 50;
     private static final int POLL_MS = 500;
 
     private final Config config;
     private final Path historyFile;
     private final ObjectMapper mapper = Json.mapper();
     private final List<String> history = Collections.synchronizedList(new ArrayList<>());
-    private String lastClipboardContent = "";
+    private volatile String lastClipboardContent = "";
     private Thread pollerThread;
     private volatile boolean running = false;
 
     public ClipboardProvider(Config config) {
-        this.config = config;
-        this.historyFile = Config.dataDir().resolve("clipboard-history.json");
-        loadHistory();
+        this(config, Config.dataDir().resolve("clipboard-history.dpapi"));
         startPolling();
     }
 
+    ClipboardProvider(Config config, Path historyFile) {
+        this.config = config;
+        this.historyFile = historyFile;
+        loadHistory();
+    }
+
+    private boolean persist() {
+        return config.enableClipboardHistory && config.persistClipboardHistory;
+    }
+
     private void loadHistory() {
-        if (!config.persistClipboardHistory) {
+        if (!persist()) {
             return;
         }
         try {
             if (Files.isRegularFile(historyFile)) {
-                List<String> loaded = mapper.readValue(historyFile.toFile(),
+                List<String> loaded = mapper.readValue(Crypt32Util.cryptUnprotectData(Files.readAllBytes(historyFile)),
                         new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {});
                 if (loaded != null) {
                     synchronized (history) {
@@ -74,18 +82,18 @@ public final class ClipboardProvider implements Provider {
         }
     }
 
-    private void saveHistory() {
-        if (!config.persistClipboardHistory) {
+    private synchronized void saveHistory() {
+        if (!persist()) {
             return;
         }
         try {
             Files.createDirectories(historyFile.getParent());
             Path tmp = historyFile.resolveSibling(historyFile.getFileName() + ".tmp");
             synchronized (history) {
-                mapper.writeValue(tmp.toFile(), new ArrayList<>(history));
+                Files.write(tmp, Crypt32Util.cryptProtectData(mapper.writeValueAsBytes(history)));
             }
             Files.move(tmp, historyFile, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             System.err.println("[clipboard] could not save history: " + e.getMessage());
         }
     }
@@ -122,12 +130,12 @@ public final class ClipboardProvider implements Provider {
 
     @Override
     public List<Hit> search(SearchQuery query) {
+        if (!config.enableClipboardHistory || !query.kinds().contains(ItemKind.CLIPBOARD)) return List.of();
         List<String> tokens = query.tokens();
-        boolean explicitAlias = query.kinds().contains(ItemKind.CLIPBOARD);
 
         // If explicit alias (clip: or copy:) with no filter, show all history
-        if (explicitAlias && tokens.isEmpty()) {
-            return buildHits(history, List.of());
+        if (tokens.isEmpty()) {
+            synchronized (history) { return buildHits(List.copyOf(history), List.of()); }
         }
 
         // Build list of candidates with fuzzy scores
@@ -218,13 +226,14 @@ public final class ClipboardProvider implements Provider {
     private void pollLoop() {
         while (running) {
             try {
-                String content = getClipboardText();
-                if (content != null && !content.equals(lastClipboardContent)) {
-                    lastClipboardContent = content;
-                    addToHistory(content);
+                if (!config.enableClipboardHistory) {
+                    history.clear();
+                    lastClipboardContent = "";
+                } else {
+                    pollClipboard();
                 }
-            } catch (Exception e) {
-                // Clipboard may be temporarily unavailable (another app holds it)
+            } catch (RuntimeException ignored) {
+                // Clipboard may be temporarily unavailable.
             }
             try {
                 Thread.sleep(POLL_MS);
@@ -232,6 +241,14 @@ public final class ClipboardProvider implements Provider {
                 Thread.currentThread().interrupt();
                 break;
             }
+        }
+    }
+
+    private void pollClipboard() {
+        String content = getClipboardText();
+        if (content != null && !content.equals(lastClipboardContent)) {
+            lastClipboardContent = content;
+            addToHistory(content);
         }
     }
 
@@ -247,22 +264,30 @@ public final class ClipboardProvider implements Provider {
         return null;
     }
 
-    private void addToHistory(String text) {
-        String trimmed = text.trim();
-        if (trimmed.isEmpty() || trimmed.length() > 10000) {
+    synchronized void addToHistory(String text) {
+        if (!config.enableClipboardHistory || text.isBlank() || text.length() > 10000) {
             return; // Skip empty or huge entries
         }
 
         synchronized (history) {
             // Remove if already exists (move to front)
-            history.remove(trimmed);
-            history.add(0, trimmed);
+            history.remove(text);
+            history.add(0, text);
             // Trim to max size
             while (history.size() > config.maxClipboardHistory) {
                 history.remove(history.size() - 1);
             }
         }
         saveHistory();
+    }
+
+    /** Leave the system clipboard intact. Suppress recapture until the copied text changes. */
+    public synchronized void clearHistory() throws IOException {
+        history.clear();
+        Files.deleteIfExists(historyFile);
+        Files.deleteIfExists(historyFile.resolveSibling(historyFile.getFileName() + ".tmp"));
+        Files.deleteIfExists(historyFile.resolveSibling("clipboard-history.json"));
+        Files.deleteIfExists(historyFile.resolveSibling("clipboard-history.json.tmp"));
     }
 
     public void shutdown() {

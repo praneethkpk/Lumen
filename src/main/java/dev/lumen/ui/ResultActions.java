@@ -97,7 +97,7 @@ final class ResultActions {
                 if (item.kind() == ItemKind.APP) {
                     actions.add(new ActionMenu.Action("Run with arguments", "",
                             () -> target.openWithArgs(item)));
-                    actions.add(new ActionMenu.Action("Uninstall", "",
+                    actions.add(new ActionMenu.Action("Manage installed apps", "",
                             () -> target.uninstall(item)));
                 }
             }
@@ -114,21 +114,20 @@ final class ResultActions {
             case CLIPBOARD -> actions.add(new ActionMenu.Action("Paste", "Enter",
                     () -> target.paste(item.path())));
             case COMMAND -> {
-                // Check if it's a custom command by looking at the subtitle
-                if (item.subtitle() != null && item.subtitle().startsWith("Custom command")) {
-                    // Extract the command line from subtitle (after "Custom command · ")
-                    String cmdline = item.subtitle().substring("Custom command · ".length());
-                    actions.add(new ActionMenu.Action("Run", "Enter",
-                            () -> target.runCustomCommand(item.title(), cmdline)));
+                if (item.path().startsWith("custom:")) {
+                    actions.add(new ActionMenu.Action("Run…", "Enter",
+                            () -> target.runCustomCommand(item.title(), item.path().substring("custom:".length()))));
                 } else {
-                    actions.add(new ActionMenu.Action("Run", "Enter",
-                            () -> target.runCommand(item.title())));
+                    actions.add(new ActionMenu.Action("Run", "Enter", () -> target.runCommand(item.path())));
                 }
             }
             case TERMINAL -> actions.add(new ActionMenu.Action("Open terminal", "Enter",
-                    () -> target.openTerminal(item.title())));
-            case AI -> actions.add(new ActionMenu.Action("Copy answer", "Enter",
-                    () -> target.copy(item.path())));
+                    () -> target.openTerminal(item.path())));
+            case AI -> {
+                if (!item.path().isBlank()) {
+                    actions.add(new ActionMenu.Action("Copy answer", "Enter", () -> target.copy(item.path())));
+                }
+            }
         }
         return actions;
     }
