@@ -43,16 +43,17 @@ public final class Config {
     public boolean showOnStartup = false;
 
     /**
-     * When false (the recommended default) the overlay stays open until Esc is pressed,
-     * even when you click into another window. Clicking away merely hides the overlay
-     * temporarily; it re-raises when the hotkey is pressed again.
+     * When true (the default) the overlay hides as soon as Windows gives the foreground to
+     * another window — clicking away, Alt+Tab, or a UAC prompt — so it never sits on top of
+     * an application you are trying to use. Set to false to keep it open until Esc or the
+     * hotkey instead.
      *
      * <p>A short settling period keeps the opposite failure away: Windows can pull activation
      * away for a moment while a global hotkey is released, and that must not be treated as a
      * real click-away. Only a focus loss after the overlay has been focused for a moment
-     * closes it when {@code hideOnFocusLoss} is true.
+     * closes it.
      */
-    public boolean hideOnFocusLoss = false;
+    public boolean hideOnFocusLoss = true;
 
     /** %s is replaced with the URL-encoded query. */
     public String webSearchUrl = "https://www.google.com/search?q=%s";
