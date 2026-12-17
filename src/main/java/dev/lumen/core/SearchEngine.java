@@ -12,8 +12,8 @@ import java.util.Map;
 /**
  * Merges and ranks provider results.
  *
- * <p>Runs on the JavaFX thread; the whole scan is a few milliseconds for six-figure
- * indexes, which is why keystrokes get results with no async plumbing.
+ * <p>The overlay uses SearchCoordinator. Synchronous search remains available for
+ * command-line checks, ranking tests and reproducible provider benchmarks.
  *
  * <p>Query parsing and provider routing are adapted from quick-search's query coordinator:
  * the query is parsed once, an optional leading alias targets one provider, providers below
@@ -34,127 +34,116 @@ public final class SearchEngine {
         this.usage = usage;
     }
 
+    /** Only the app/file/folder open action calls this. Strip routing aliases just as in search. */
+    public void rememberOpen(String raw, String path) {
+        SearchQuery parsed = SearchQuery.parse(raw);
+        Route route = route(parsed);
+        if (parsed.hasFilters()) usage.record(path);
+        else usage.recordChoice(route == null ? raw : route.query().raw(), path);
+    }
+
     public void cancelPending() {
         for (Provider provider : providers) {
             if (provider.explicitOnly()) provider.cancelPending();
         }
     }
 
-    public List<Hit> search(String rawQuery) {
+    record Plan(SearchQuery query, List<Provider> providers) {}
+
+    Plan plan(String rawQuery) {
         SearchQuery parsed = SearchQuery.parse(rawQuery);
-
-        // Use the raw prefix and prompt, preserving punctuation and case.
         String[] parts = parsed.raw().strip().split("\\s+", 2);
-        for (Provider provider : providers) {
-            if (!provider.explicitOnly()) continue;
-            provider.cancelPending();
-            if (provider.aliases().stream().anyMatch(parts[0]::equalsIgnoreCase)) {
-                try {
-                    return parts.length == 2 ? provider.search(parts[1]) : List.of();
-                } catch (RuntimeException ex) {
-                    System.err.println("[search] explicit provider failed: " + provider.id());
-                    return List.of();
-                }
+        for (Provider p : providers) {
+            if (p.explicitOnly() && p.aliases().stream().anyMatch(parts[0]::equalsIgnoreCase)) {
+                return parts.length == 2 ? new Plan(SearchQuery.parse(parts[1]), List.of(p))
+                        : new Plan(parsed, List.of());
             }
-        }
-
-        // Check for recent alias at the start and get hours
-        Integer recentHours = parsed.recentHours();
-        if (recentHours == null && !parsed.tokens().isEmpty()) {
-            String first = SearchText.normalize(parsed.tokens().get(0));
-            if ("recent".equals(first) || "last".equals(first)) {
-                recentHours = 24; // default
-            }
-        }
-
-        if (parsed.isEmpty()) {
-            for (Provider provider : providers) {
-                if (provider.explicitOnly()) continue;
-                List<Hit> hits = provider.initial();
-                if (!hits.isEmpty()) {
-                    return hits;
-                }
-            }
-            return List.of();
         }
 
         Route route = route(parsed);
         SearchQuery query = route == null ? parsed : route.query();
-        // Include recent hours in the query if not already set by recent: syntax
-        if (query.recentHours() == null && recentHours != null) {
+        if (route != null && query.recentHours() == null
+                && List.of("recent", "last").contains(parsed.tokens().getFirst())) {
             query = new SearchQuery(query.raw(), query.tokens(), query.kinds(), query.extensions(),
-                    query.pathHints(), query.exclusions(), recentHours);
+                    query.pathHints(), query.exclusions(), 24);
         }
+        int length = query.normalized().length();
+        List<Provider> eligible = new ArrayList<>();
+        for (Provider p : providers) {
+            if (p.explicitOnly() || (route != null && p != route.provider())) continue;
+            if (query.tokens().isEmpty() || length >= p.minQueryLength()) eligible.add(p);
+        }
+        return new Plan(query, List.copyOf(eligible));
+    }
 
-        // Resolve synonyms for better matching
-        String normalizedQuery = resolveSynonyms(query.normalized());
-        List<String> resolvedTokens = resolveSynonymsForTokens(query.tokens());
+    List<Hit> run(Plan plan, Provider provider) {
+        try {
+            SearchQuery query = plan.query();
+            return List.copyOf(query.isEmpty() && !query.hasFilters()
+                    ? provider.initial() : provider.search(query));
+        } catch (RuntimeException | LinkageError ex) {
+            System.err.println("[search] " + provider.id() + " failed: " + ex.getClass().getSimpleName());
+            return List.of();
+        }
+    }
 
-        Map<String, Hit> best = new LinkedHashMap<>(64);
-        for (Provider provider : providers) {
-            if (provider.explicitOnly()) continue;
-            if (route != null && provider != route.provider()) {
-                continue;
+    public List<Hit> search(String rawQuery) {
+        cancelPending();
+        Plan plan = plan(rawQuery);
+        Map<Provider, List<Hit>> batches = new LinkedHashMap<>();
+        for (Provider p : plan.providers()) {
+            var hits = run(plan, p);
+            if (!hits.isEmpty()) {
+                batches.put(p, hits);
+                if (plan.query().isEmpty() && !plan.query().hasFilters()) return hits;
             }
-            if (!query.tokens().isEmpty()
-                    && query.normalized().length() < provider.minQueryLength()) {
-                continue;
-            }
-            List<Hit> hits;
-            try {
-                hits = provider.search(query);
-            } catch (RuntimeException e) {
-                System.err.println("[search] provider " + provider.id() + " failed: " + e);
-                continue;
-            }
+        }
+        return merge(plan, batches);
+    }
+
+    private record Ranked(Hit hit, int fuzzy, int synonym, int tokens) {}
+
+    List<Hit> merge(Plan plan, Map<Provider, List<Hit>> batches) {
+        SearchQuery query = plan.query();
+        Map<String, Hit> best = new LinkedHashMap<>();
+        for (Provider p : plan.providers()) {
+            List<Hit> hits = batches.get(p);
+            if (hits == null || hits.isEmpty()) continue;
+            if (query.isEmpty() && !query.hasFilters()) return hits;
             for (Hit hit : hits) {
-                String key = hit.item().kind() + "|"
-                        + SearchText.lower(hit.item().path());
-                best.merge(key, hit, (a, b) -> a.score() >= b.score() ? a : b);
+                best.merge(hit.id(), hit, (a, b) -> a.score() >= b.score() ? a : b);
             }
         }
+        if (best.isEmpty()) return List.of();
+        if (best.size() == 1) return List.copyOf(best.values());
 
-        List<Hit> ranked = new ArrayList<>(best.values());
-        ranked.sort((a, b) -> {
-            // Apply usage boost to base score
-            int aScore = a.score() + usage.boostNormalized(SearchText.normalize(a.item().path()));
-            int bScore = b.score() + usage.boostNormalized(SearchText.normalize(b.item().path()));
-
-            int scoreCmp = Integer.compare(bScore, aScore);
-            if (scoreCmp != 0) return scoreCmp;
-
-            // Apply fuzzy matching bonus for typo tolerance
-            int aFuzzyBonus = fuzzyMatchBonus(resolvedTokens, a.item());
-            int bFuzzyBonus = fuzzyMatchBonus(resolvedTokens, b.item());
-            int fuzzyCmp = Integer.compare(bFuzzyBonus, aFuzzyBonus);
-            if (fuzzyCmp != 0) return fuzzyCmp;
-
-            // Apply synonym-aware matching bonus
-            int aSynonymBonus = synonymMatchBonus(normalizedQuery, a.item(), resolvedTokens);
-            int bSynonymBonus = synonymMatchBonus(normalizedQuery, b.item(), resolvedTokens);
-            int synonymCmp = Integer.compare(bSynonymBonus, aSynonymBonus);
-            if (synonymCmp != 0) return synonymCmp;
-
-            // Multi-token query bonus: prefer items that match more query words
-            int aTokenBonus = tokenMatchBonus(resolvedTokens, a.item());
-            int bTokenBonus = tokenMatchBonus(resolvedTokens, b.item());
-            int tokenCmp = Integer.compare(bTokenBonus, aTokenBonus);
-            if (tokenCmp != 0) return tokenCmp;
-
-            // Title length tie-breaker
-            int lenCmp = Integer.compare(a.item().title().length(), b.item().title().length());
-            if (lenCmp != 0) return lenCmp;
-
-            // Title alphabetical
-            int titleCmp = SearchText.lower(a.item().title()).compareTo(SearchText.lower(b.item().title()));
-            if (titleCmp != 0) return titleCmp;
-
-            // Path as final tie-breaker
-            return SearchText.lower(a.item().path()).compareTo(SearchText.lower(b.item().path()));
-        });
-
-        int limit = Math.min(ranked.size(), config.maxResults);
-        return limit == ranked.size() ? ranked : new ArrayList<>(ranked.subList(0, limit));
+        // Score each tied candidate once. Index and Everything already include usage in their
+        // scores; applying it here again would double count pins, recency and frequency.
+        var tokens = resolveSynonymsForTokens(query.tokens());
+        var normalized = resolveSynonyms(query.normalized());
+        var ranked = new ArrayList<Ranked>(best.size());
+        var scores = new java.util.HashSet<Integer>();
+        var tied = new java.util.HashSet<Integer>();
+        for (Hit h : best.values()) {
+            if (!scores.add(h.score())) tied.add(h.score());
+        }
+        for (Hit h : best.values()) {
+            if (!tied.contains(h.score())) {
+                ranked.add(new Ranked(h, 0, 0, 0));
+                continue;
+            }
+            if (Thread.currentThread().isInterrupted()) return List.of();
+            ranked.add(new Ranked(h, fuzzyMatchBonus(tokens, h.item()),
+                    synonymMatchBonus(normalized, h.item(), tokens), tokenMatchBonus(tokens, h.item())));
+        }
+        ranked.sort(Comparator.comparingInt((Ranked r) -> r.hit().score()).reversed()
+                .thenComparing(Comparator.comparingInt(Ranked::fuzzy).reversed())
+                .thenComparing(Comparator.comparingInt(Ranked::synonym).reversed())
+                .thenComparing(Comparator.comparingInt(Ranked::tokens).reversed())
+                .thenComparingInt(r -> r.hit().item().title().length())
+                .thenComparing(r -> r.hit().item().title(), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(r -> r.hit().item().path(), String.CASE_INSENSITIVE_ORDER));
+        return ranked.stream().limit(config.maxResults).map(Ranked::hit).toList();
     }
 
     /**

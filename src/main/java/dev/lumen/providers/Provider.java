@@ -28,6 +28,11 @@ public interface Provider {
 
     default void cancelPending() {}
 
+    /** Native and other slower sources may arrive after the local results. */
+    default boolean background() { return true; }
+
+    default long timeoutMillis() { return 1500; }
+
     List<Hit> search(String query);
 
     /** Context-aware entry point. Providers that only need the text can ignore it. */

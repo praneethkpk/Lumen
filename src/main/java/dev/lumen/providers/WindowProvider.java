@@ -75,7 +75,28 @@ public final class WindowProvider implements Provider {
     }
 
     @Override
+    public long timeoutMillis() { return 500; }
+
+    // Native calls can outlive an interrupted Future. Serialize SDK state across requests.
+    private static final java.util.concurrent.locks.ReentrantLock nativeLock =
+            new java.util.concurrent.locks.ReentrantLock();
+
+    @Override
     public List<Hit> search(SearchQuery query) {
+        try {
+            nativeLock.lockInterruptibly();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        }
+        try {
+            return nativeSearch(query);
+        } finally {
+            nativeLock.unlock();
+        }
+    }
+
+    private List<Hit> nativeSearch(SearchQuery query) {
         boolean explicit = query.kinds().contains(ItemKind.WINDOW);
         if (!query.kinds().isEmpty() && !explicit) {
             return List.of();

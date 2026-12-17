@@ -21,6 +21,9 @@ public final class CalculatorProvider implements Provider {
     private static final int SCORE = 100_000;
 
     @Override
+    public boolean background() { return false; }
+
+    @Override
     public String id() {
         return "calculator";
     }

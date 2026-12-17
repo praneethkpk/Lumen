@@ -51,6 +51,7 @@ public record SearchQuery(
         List<String> extensions = new ArrayList<>(2);
         List<String> pathHints = new ArrayList<>(2);
         List<String> exclusions = new ArrayList<>(2);
+        Integer recent = null;
 
         for (String part : raw.trim().split("\\s+")) {
             if (part.isEmpty()) {
@@ -93,18 +94,14 @@ public record SearchQuery(
             }
             if (token.startsWith("recent:")) {
                 String value = token.substring(7);
-                Integer hours = parseDuration(value);
-                if (hours != null) {
-                    // Store the hours for the recent filter
-                    return new SearchQuery(raw, tokens, kinds, extensions, pathHints, exclusions, hours);
-                }
+                recent = parseDuration(value);
                 continue;
             }
 
             tokens.add(token);
         }
 
-        return new SearchQuery(raw, tokens, kinds, extensions, pathHints, exclusions);
+        return new SearchQuery(raw, tokens, kinds, extensions, pathHints, exclusions, recent);
     }
 
     private static ItemKind kindOf(String value) {
@@ -154,7 +151,7 @@ public record SearchQuery(
     }
 
     public boolean hasFilters() {
-        return !kinds.isEmpty() || !extensions.isEmpty()
+        return recentHours != null || !kinds.isEmpty() || !extensions.isEmpty()
                 || !pathHints.isEmpty() || !exclusions.isEmpty();
     }
 
@@ -184,7 +181,7 @@ public record SearchQuery(
         }
         List<String> rest = tokens.subList(1, tokens.size());
         String remainingRaw = String.join(" ", rest);
-        return new SearchQuery(remainingRaw, rest, kinds, extensions, pathHints, exclusions);
+        return new SearchQuery(remainingRaw, rest, kinds, extensions, pathHints, exclusions, recentHours);
     }
 
     /** Narrow a filtered query when an alias implies a kind, e.g. {@code apps}. */
@@ -194,7 +191,7 @@ public record SearchQuery(
         }
         Set<ItemKind> merged = new LinkedHashSet<>(kinds);
         merged.addAll(implied);
-        return new SearchQuery(raw, tokens, merged, extensions, pathHints, exclusions);
+        return new SearchQuery(raw, tokens, merged, extensions, pathHints, exclusions, recentHours);
     }
 
     /** Whether an index entry passes the non-text filters. */
@@ -205,18 +202,25 @@ public record SearchQuery(
             return false;
         }
         for (String extension : extensions) {
-            if (!entry.pathLower().endsWith("." + extension)) {
+            String path = entry.pathLower();
+            int dot = path.length() - extension.length() - 1;
+            if (dot < 0 || path.charAt(dot) != '.' || !path.endsWith(extension)) {
                 return false;
             }
         }
         for (String hint : pathHints) {
-            // The hint must match a full path segment to hint matching folder101.
-            String p = entry.pathLower();
             if (hint.isEmpty()) continue;
-            if (p.equals(hint) || p.startsWith(hint + "\\") || p.endsWith("\\" + hint)
-                    || p.contains("\\" + hint + "\\")) {
-                continue;
+            String path = entry.pathLower();
+            boolean found = false;
+            for (int pos = path.indexOf(hint); pos >= 0; pos = path.indexOf(hint, pos + 1)) {
+                int end = pos + hint.length();
+                if ((pos == 0 || path.charAt(pos - 1) == '\\')
+                        && (end == path.length() || path.charAt(end) == '\\')) {
+                    found = true;
+                    break;
+                }
             }
+            if (found) continue;
             return false;
         }
         for (String excluded : exclusions) {

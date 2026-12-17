@@ -260,6 +260,7 @@ public final class LumenApp extends Application {
     }
 
     private void stopProviders() {
+        if (overlay != null) overlay.shutdown();
         if (clipboardProvider != null) clipboardProvider.shutdown();
         if (aiProvider != null) aiProvider.shutdown();
     }

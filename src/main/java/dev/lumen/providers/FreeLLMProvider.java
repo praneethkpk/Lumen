@@ -145,6 +145,7 @@ public final class FreeLLMProvider implements Provider {
         }
 
         synchronized (lock) {
+            if (Thread.currentThread().isInterrupted()) return List.of();
             if (!config.enableAISearch || key.equals(activeKey)) {
                 return List.of(placeholder(backend));
             }

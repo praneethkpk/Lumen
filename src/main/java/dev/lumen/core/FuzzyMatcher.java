@@ -74,6 +74,29 @@ public final class FuzzyMatcher {
         return nameFuzzy >= 0 ? nameFuzzy : -1;
     }
 
+    /** A single insertion, deletion, substitution or adjacent swap in an application word. */
+    public static boolean nearWord(String token, String name) {
+        int n = token.length();
+        if (n < 4 || n > 64) return false;
+        for (int start = 0; start < name.length();) {
+            int end = start;
+            while (end < name.length() && Character.isLetterOrDigit(name.charAt(end))) end++;
+            int m = end - start;
+            if (Math.abs(n - m) <= 1) {
+                int i = 0;
+                while (i < Math.min(n, m) && token.charAt(i) == name.charAt(start + i)) i++;
+                if (i == Math.min(n, m)) return true;
+                int a = i + (n >= m ? 1 : 0), b = i + (m >= n ? 1 : 0);
+                if (token.regionMatches(a, name, start + b, n - a)) return true;
+                if (n == m && i + 1 < n && token.charAt(i) == name.charAt(start + i + 1)
+                        && token.charAt(i + 1) == name.charAt(start + i)
+                        && token.regionMatches(i + 2, name, start + i + 2, n - i - 2)) return true;
+            }
+            start = end + 1;
+        }
+        return false;
+    }
+
     public static int score(String needle, String hay) {
         if (needle.isEmpty()) {
             return 0;

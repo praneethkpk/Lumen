@@ -63,6 +63,9 @@ public final class TerminalProvider implements Provider {
     }
 
     @Override
+    public boolean background() { return false; }
+
+    @Override
     public String id() {
         return "terminal";
     }

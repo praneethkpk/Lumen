@@ -195,7 +195,8 @@ Upgrading from the pre-rename build? Settings, usage and the index are copied fr
 ```mermaid
 flowchart LR
     Hotkey["Global hotkey<br/>Alt+Space"] --> Overlay["JavaFX search overlay"]
-    Overlay --> Engine["Search engine<br/>parse · rank · merge"]
+    Overlay --> Coordinator["Search coordinator"]
+    Coordinator --> Engine["Search engine<br/>parse · rank · merge"]
     Engine --> Providers["Provider registry"]
     Providers --> Apps["Application provider"]
     Providers --> Files["File provider"]
@@ -211,9 +212,13 @@ flowchart LR
     Overlay --> Icons["ShellIcons<br/>SHGetFileInfo · cached"]
 ```
 
-Search runs on the JavaFX thread on purpose: at these latencies, dispatching to a worker and
-back would cost more than the search itself. The index array is swapped atomically, so a
-rebuild never blocks a query or produces a torn view.
+Search runs off the JavaFX thread. Local results can appear while Windows and Everything
+are still searching. New input cancels the previous request. The overlay keeps a manually
+selected result highlighted when late matches arrive and that result is still in the list.
+
+Lumen remembers up to 256 query choices during the current session. The typed text stays
+in memory. Aggregate usage and pins still persist. Application searches tolerate common
+typos such as `chorme` and `notpad`. See the [Phase 1 measurements](docs/PHASE1.md).
 
 ## Install as a real app
 

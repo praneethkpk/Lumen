@@ -44,6 +44,34 @@ public final class UsageStore {
     });
     private volatile boolean dirty;
 
+    // Deliberately session-only. No typed queries go into usage.json.
+    private final Map<String, String> choices = new java.util.LinkedHashMap<>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > 256;
+        }
+    };
+
+    public void recordChoice(String raw, String path) {
+        record(path);
+        SearchQuery q = SearchQuery.parse(raw);
+        if (!q.tokens().isEmpty() && !q.hasFilters() && raw.length() <= 128) {
+            synchronized (choices) { choices.put(q.normalized(), key(path)); }
+        }
+    }
+
+    public String preferred(String query) {
+        synchronized (choices) { return choices.get(query); }
+    }
+
+    private final java.util.concurrent.atomic.AtomicLong revision = new java.util.concurrent.atomic.AtomicLong();
+
+    public long revision() { return revision.get(); }
+
+    public int[] boostedHashes() {
+        return java.util.stream.Stream.concat(usage.keySet().stream(), pinned.stream())
+                .mapToInt(String::hashCode).sorted().toArray();
+    }
+
     public UsageStore(Path file) {
         this.file = file;
         this.pinnedFile = file.resolveSibling("pinned.json");
@@ -97,6 +125,7 @@ public final class UsageStore {
             int count = old == null ? 1 : Math.min(old.count() + 1, 10_000);
             return new Usage(count, System.currentTimeMillis());
         });
+        revision.incrementAndGet();
         dirty = true;
         saver.schedule(this::flush, 2, TimeUnit.SECONDS);
     }
@@ -136,6 +165,7 @@ public final class UsageStore {
             return;
         }
         if (pinned.add(key(path))) {
+            revision.incrementAndGet();
             savePinned();
         }
     }
@@ -145,6 +175,7 @@ public final class UsageStore {
             return;
         }
         if (pinned.remove(key(path))) {
+            revision.incrementAndGet();
             savePinned();
         }
     }

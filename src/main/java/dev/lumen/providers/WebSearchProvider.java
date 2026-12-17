@@ -20,6 +20,9 @@ public final class WebSearchProvider implements Provider {
     }
 
     @Override
+    public boolean background() { return false; }
+
+    @Override
     public String id() {
         return "web";
     }

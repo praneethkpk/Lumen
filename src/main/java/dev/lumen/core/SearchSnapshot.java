@@ -1,0 +1,153 @@
+package dev.lumen.core;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Arrays;
+import java.util.BitSet;
+
+/** Summaries belong to the same immutable snapshot as the rows they describe. */
+public final class SearchSnapshot {
+    private static final int BLOCK_SIZE = 256;
+    private final List<IndexEntry> entries;
+    private final List<IndexEntry> apps;
+    private final List<Block> blocks;
+    private final int[] pathHashes;
+    private final long[] rowFilters;
+    // For each ending letter, bits of preceding letters in name subsequences or path bigrams.
+    private final int[] pairs;
+
+    public record Block(int start, int end, long names, long paths, int shortest, int minDepth, boolean hasApps) {}
+
+    SearchSnapshot(List<IndexEntry> source) {
+        entries = List.copyOf(source);
+        pathHashes = new int[entries.size()];
+        rowFilters = new long[entries.size()];
+        pairs = new int[26 * ((entries.size() + BLOCK_SIZE - 1) / BLOCK_SIZE)];
+        var applications = new ArrayList<IndexEntry>();
+        var summaries = new ArrayList<Block>();
+        for (int start = 0; start < entries.size(); start += BLOCK_SIZE) {
+            int end = Math.min(entries.size(), start + BLOCK_SIZE);
+            long names = 0, paths = 0;
+            int shortest = Integer.MAX_VALUE, minDepth = 12;
+            boolean hasApps = false;
+            for (int i = start; i < end; i++) {
+                IndexEntry entry = entries.get(i);
+                pathHashes[i] = entry.pathLower().hashCode();
+                rowFilters[i] = digits(entry.nameLower()) | digits(entry.pathLower()) | segments(entry.pathLower());
+                if (entry.item().kind() == ItemKind.APP) {
+                    applications.add(entry);
+                    hasApps = true;
+                }
+                int offset = summaries.size() * 26;
+                names |= summarize(entry.nameLower(), offset, true) | summarize(entry.nameAcronym(), offset, true);
+                paths |= summarize(entry.pathLower(), offset, false);
+                shortest = Math.min(shortest, entry.nameLower().length());
+                minDepth = Math.min(minDepth, entry.pathDepth());
+            }
+            summaries.add(new Block(start, end, names, paths, shortest, minDepth, hasApps));
+        }
+        apps = List.copyOf(applications);
+        blocks = List.copyOf(summaries);
+    }
+
+    // Four bits per digit, set in unary. A match for "2022" needs at least three
+    // twos and a zero in one field, even for a fuzzy subsequence. Saturation and
+    // collisions only admit extra rows, which still pass through the full scorer.
+    private static long digits(String text) {
+        long bits = 0;
+        for (int i = 0; i < text.length(); i++) {
+            int digit = text.charAt(i) - '0';
+            if (digit >= 0 && digit <= 9) {
+                int shift = digit * 4;
+                bits |= (((bits >>> shift) << 1 | 1L) & 15L) << shift;
+            }
+        }
+        return bits;
+    }
+
+    private static long segmentBit(int hash) {
+        return 1L << (40 + Math.floorMod(hash, 24));
+    }
+
+    private static long segments(String path) {
+        long bits = 0;
+        int hash = 0;
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (c == '\\') {
+                bits |= segmentBit(hash);
+                hash = 0;
+            } else {
+                hash = 31 * hash + c;
+            }
+        }
+        return bits | segmentBit(hash);
+    }
+
+    public static long requiredBits(SearchQuery query) {
+        long bits = 0;
+        for (String token : query.tokens()) bits |= digits(token);
+        for (String hint : query.pathHints()) {
+            if (!hint.isEmpty() && hint.indexOf('\\') < 0) bits |= segmentBit(hint.hashCode());
+        }
+        return bits;
+    }
+
+    public boolean allowsRow(int index, long required) {
+        return (rowFilters[index] & required) == required;
+    }
+
+    private long summarize(String text, int offset, boolean subsequence) {
+        long bits = 0;
+        int previous = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            bits |= bit(c);
+            int letter = c - 'a';
+            if (letter >= 0 && letter < 26) {
+                pairs[offset + letter] |= previous;
+                previous = (subsequence ? previous : 0) | (1 << letter);
+            } else if (!subsequence) {
+                previous = 0;
+            }
+        }
+        return bits;
+    }
+
+    public boolean allowsPairs(int blockIndex, List<String> tokens) {
+        for (String token : tokens) {
+            for (int i = 1; i < token.length(); i++) {
+                int a = token.charAt(i - 1) - 'a', b = token.charAt(i) - 'a';
+                if (a >= 0 && a < 26 && b >= 0 && b < 26
+                        && (pairs[blockIndex * 26 + b] & (1 << a)) == 0) return false;
+            }
+        }
+        return true;
+    }
+
+    private static long bit(char c) {
+        int bucket = c >= 'a' && c <= 'z' ? c - 'a'
+                : c >= '0' && c <= '9' ? 26 + c - '0' : 36 + c % 28;
+        return 1L << bucket;
+    }
+
+    public static long mask(String text) {
+        long bits = 0;
+        for (int i = 0; i < text.length(); i++) bits |= bit(text.charAt(i));
+        return bits;
+    }
+
+    /** A hash collision only forces more work. The actual bonus always uses the full path. */
+    public BitSet boostedBlocks(int[] sortedHashes) {
+        BitSet result = new BitSet(blocks.size());
+        if (sortedHashes.length == 0) return result;
+        for (int i = 0; i < pathHashes.length; i++) {
+            if (Arrays.binarySearch(sortedHashes, pathHashes[i]) >= 0) result.set(i / BLOCK_SIZE);
+        }
+        return result;
+    }
+
+    public List<IndexEntry> entries() { return entries; }
+    public List<IndexEntry> apps() { return apps; }
+    public List<Block> blocks() { return blocks; }
+}

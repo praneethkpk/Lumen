@@ -4,6 +4,7 @@ import dev.lumen.core.Hit;
 import dev.lumen.core.IndexItem;
 import dev.lumen.core.QueryCompletions;
 import dev.lumen.core.SearchEngine;
+import dev.lumen.core.SearchCoordinator;
 import dev.lumen.core.UsageStore;
 import dev.lumen.platform.WindowFocus;
 import dev.lumen.ui.ResultPreview;
@@ -86,7 +87,10 @@ public final class Overlay {
     private static final int AWAY_TICKS_BEFORE_HIDE = 3;
 
     private final Stage stage;
-    private final SearchEngine engine;
+    private final SearchCoordinator coordinator;
+    private boolean pendingSearch;
+    private Boolean pendingReveal;
+    private boolean manualSelection;
     private final UsageStore usage;
     private final IntSupplier indexSize;
     private final BooleanSupplier rebuilding;
@@ -129,7 +133,7 @@ public final class Overlay {
     public Overlay(Stage stage, SearchEngine engine, UsageStore usage, IntSupplier indexSize,
                    BooleanSupplier rebuilding, BooleanSupplier truncated, boolean hideOnFocusLoss) {
         this.stage = stage;
-        this.engine = engine;
+        this.coordinator = new SearchCoordinator(engine, Platform::runLater);
         this.usage = usage;
         this.indexSize = indexSize;
         this.rebuilding = rebuilding;
@@ -137,7 +141,7 @@ public final class Overlay {
         this.hideOnFocusLoss = hideOnFocusLoss;
         this.launcher = new ResultLauncher(this::dismissForAction, this::show, this::showError,
                 Overlay::copyToClipboard);
-        this.resultActions = new ResultActions(launcher, usage::record, usage);
+        this.resultActions = new ResultActions(launcher, path -> engine.rememberOpen(field.getText(), path), usage);
     }
 
     public void install() {
@@ -311,7 +315,10 @@ public final class Overlay {
             }
         });
         // Keep typing possible after clicking a row.
-        list.setOnMousePressed(event -> Platform.runLater(field::requestFocus));
+        list.setOnMousePressed(event -> {
+            manualSelection = true;
+            Platform.runLater(field::requestFocus);
+        });
 
         HBox footer = buildFooter();
 
@@ -474,39 +481,30 @@ public final class Overlay {
         }
         int current = list.getSelectionModel().getSelectedIndex();
         int next = Math.floorMod(current + delta, size);
+        manualSelection = true;
         list.getSelectionModel().select(next);
         list.scrollTo(next);
     }
 
     private void activate(boolean reveal) {
+        if (pendingSearch && list.getItems().isEmpty()) {
+            pendingReveal = reveal;
+            return;
+        }
         Hit hit = list.getSelectionModel().getSelectedItem();
         if (hit == null) {
             return;
         }
 
         IndexItem item = hit.item();
-        switch (item.kind()) {
-            case CALC -> {
-                hide();
-                copyToClipboard(item.path());
-            }
-            case WEB -> launcher.open(item.path());
-            case WINDOW -> {
-                hide();
-                launcher.switchTo(item.path());
-            }
-            case APP, FILE, FOLDER -> {
-                if (reveal) {
-                    launcher.reveal(item.path());
-                } else {
-                    usage.record(item.path());
-                    launcher.open(item.path());
-                }
-            }
-            case CLIPBOARD -> launcher.paste(item.path());
-            case COMMAND, TERMINAL, AI -> resultActions.forItem(item).stream()
-                    .findFirst().ifPresent(action -> action.handler().run());
+        if (reveal && switch (item.kind()) {
+            case APP, FILE, FOLDER -> true;
+            default -> false;
+        }) {
+            launcher.reveal(item.path());
+            return;
         }
+        resultActions.forItem(item).stream().findFirst().ifPresent(action -> action.handler().run());
     }
 
     // ---- actions -------------------------------------------------------
@@ -615,8 +613,38 @@ public final class Overlay {
     }
 
     private void refresh(boolean resetSelection) {
-        List<Hit> hits = engine.search(field.getText());
-        int previous = list.getSelectionModel().getSelectedIndex();
+        pendingSearch = true;
+        pendingReveal = null;
+        if (resetSelection) {
+            manualSelection = false;
+            // A fast Enter must never launch the preceding query's result.
+            list.getItems().clear();
+            updateSuggestionsVisibility(false);
+            footerRight.setText("Searching…");
+        }
+        coordinator.submit(field.getText(), update -> {
+            pendingSearch = !update.complete();
+            if (!list.getItems().equals(update.hits()) || update.complete()) applyResults(update.hits());
+            if (pendingReveal != null && !update.hits().isEmpty()) {
+                boolean reveal = pendingReveal;
+                pendingReveal = null;
+                activate(reveal);
+            }
+        });
+    }
+
+    private void applyResults(List<Hit> hits) {
+        Hit selected = list.getSelectionModel().getSelectedItem();
+        int target = 0;
+        if ((manualSelection || actionMenu != null) && selected != null) {
+            String selectedId = selected.id();
+            for (int i = 0; i < hits.size(); i++) {
+                if (hits.get(i).id().equals(selectedId)) {
+                    target = i;
+                    break;
+                }
+            }
+        }
 
         // Show suggestions when there are no results
         boolean hasResults = !hits.isEmpty();
@@ -628,12 +656,10 @@ public final class Overlay {
             updateSuggestionsVisibility(true);
         }
 
-        list.getItems().setAll(hits);
+        if (!list.getItems().equals(hits)) list.getItems().setAll(hits);
         if (!hits.isEmpty()) {
-            int target = resetSelection ? 0 : Math.max(0, Math.min(previous, hits.size() - 1));
             list.getSelectionModel().select(target);
             list.scrollTo(target);
-
         } else {
             preview.hide();
         }
@@ -682,8 +708,12 @@ public final class Overlay {
         if (selected != null) {
             field.setText(selected.suggestion());
             hideSuggestions();
-            refresh(true);
         }
+    }
+
+    public void shutdown() {
+        coordinator.close();
+        preview.hide();
     }
 
     public void refreshIfVisible() {
@@ -818,8 +848,8 @@ public final class Overlay {
             return;
         }
 
-        field.clear();
-        refresh(true);
+        if (field.getText().isEmpty()) refresh(true);
+        else field.clear();
         captureBackdrop();
 
         stage.show();
@@ -873,7 +903,9 @@ public final class Overlay {
     }
 
     public void hide() {
-        engine.cancelPending();
+        coordinator.cancel();
+        pendingSearch = false;
+        pendingReveal = null;
         foregroundPoll.stop();
         awayTicks = 0;
         if (stage.isShowing()) {

@@ -28,7 +28,7 @@ public final class IndexStore {
 
     private final Path file;
     private final ObjectMapper mapper = Json.mapper();
-    private final AtomicReference<List<IndexEntry>> entries = new AtomicReference<>(List.of());
+    private final AtomicReference<SearchSnapshot> snapshot = new AtomicReference<>(new SearchSnapshot(List.of()));
     private volatile boolean dirty;
 
     public IndexStore(Path file) {
@@ -36,30 +36,34 @@ public final class IndexStore {
     }
 
     public List<IndexEntry> entries() {
-        return entries.get();
+        return snapshot.get().entries();
+    }
+
+    public SearchSnapshot snapshot() {
+        return snapshot.get();
     }
 
     public int size() {
-        return entries.get().size();
+        return entries().size();
     }
 
     /** Replace the live index. Safe to call from the indexer thread. */
-    public void replace(List<IndexItem> items) {
+    public synchronized void replace(List<IndexItem> items) {
         List<IndexEntry> next = new ArrayList<>(items.size());
         for (IndexItem item : items) {
             next.add(IndexEntry.of(item));
         }
-        entries.set(List.copyOf(next));
+        snapshot.set(new SearchSnapshot(next));
         dirty = true;
     }
 
     /** Insert or replace one item, matching by normalized path. */
-    public void upsert(IndexItem item) {
+    public synchronized void upsert(IndexItem item) {
         if (item == null || item.path() == null || item.path().isBlank()) {
             return;
         }
         String key = normalize(item.path());
-        List<IndexEntry> current = entries.get();
+        List<IndexEntry> current = entries();
         List<IndexEntry> next = new ArrayList<>(current.size() + 1);
         for (IndexEntry entry : current) {
             if (!normalize(entry.item().path()).equals(key)) {
@@ -67,17 +71,17 @@ public final class IndexStore {
             }
         }
         next.add(IndexEntry.of(item));
-        entries.set(List.copyOf(next));
+        snapshot.set(new SearchSnapshot(next));
         dirty = true;
     }
 
     /** Remove one item by path. */
-    public void removePath(String path) {
+    public synchronized void removePath(String path) {
         if (path == null || path.isBlank()) {
             return;
         }
         String key = normalize(path);
-        List<IndexEntry> current = entries.get();
+        List<IndexEntry> current = entries();
         List<IndexEntry> next = new ArrayList<>(current.size());
         boolean changed = false;
         for (IndexEntry entry : current) {
@@ -88,19 +92,19 @@ public final class IndexStore {
             }
         }
         if (changed) {
-            entries.set(List.copyOf(next));
+            snapshot.set(new SearchSnapshot(next));
             dirty = true;
         }
     }
 
     /** Remove every item whose path is under {@code prefix} (inclusive). */
-    public void removeUnder(String prefix) {
+    public synchronized void removeUnder(String prefix) {
         if (prefix == null || prefix.isBlank()) {
             return;
         }
         String base = normalize(prefix);
         String withSep = base.endsWith("\\") || base.endsWith("/") ? base : base + "\\";
-        List<IndexEntry> current = entries.get();
+        List<IndexEntry> current = entries();
         List<IndexEntry> next = new ArrayList<>(current.size());
         boolean changed = false;
         for (IndexEntry entry : current) {
@@ -112,7 +116,7 @@ public final class IndexStore {
             }
         }
         if (changed) {
-            entries.set(List.copyOf(next));
+            snapshot.set(new SearchSnapshot(next));
             dirty = true;
         }
     }
@@ -147,7 +151,7 @@ public final class IndexStore {
         try {
             Files.createDirectories(file.getParent());
             Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            mapper.writeValue(tmp.toFile(), entries.get().stream().map(IndexEntry::item).toList());
+            mapper.writeValue(tmp.toFile(), entries().stream().map(IndexEntry::item).toList());
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             System.err.println("[index] could not save snapshot: " + e.getMessage());

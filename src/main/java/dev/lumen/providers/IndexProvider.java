@@ -8,11 +8,13 @@ import dev.lumen.core.IndexStore;
 import dev.lumen.core.ItemKind;
 import dev.lumen.core.SearchQuery;
 import dev.lumen.core.SearchText;
+import dev.lumen.core.SearchSnapshot;
+import dev.lumen.core.SynonymRegistry;
 import dev.lumen.core.UsageStore;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Set;
@@ -30,21 +32,34 @@ import java.util.Set;
  */
 public final class IndexProvider implements Provider {
 
-    /** Upper bound of the app bonus + usage boost, used to skip hopeless candidates. */
-    private static final int MAX_BONUS = 12 + 78 + 1000; // app bonus + (20 opens * 3) + 24h recency + pin
-
     /** Baseline for filter-only queries such as {@code ext:pdf}. */
     private static final int FILTER_ONLY_BASE = 100;
 
     private final IndexStore store;
     private final UsageStore usage;
     private final Config config;
+    private record Boosts(java.lang.ref.WeakReference<SearchSnapshot> snapshot, long revision, BitSet blocks) {}
+    private volatile Boosts cachedBoosts;
+
+    private BitSet boostedBlocks(SearchSnapshot snapshot) {
+        long revision = usage.revision();
+        Boosts cached = cachedBoosts;
+        if (cached != null && cached.snapshot().get() == snapshot && cached.revision() == revision) {
+            return cached.blocks();
+        }
+        BitSet blocks = snapshot.boostedBlocks(usage.boostedHashes());
+        cachedBoosts = new Boosts(new java.lang.ref.WeakReference<>(snapshot), revision, blocks);
+        return blocks;
+    }
 
     public IndexProvider(IndexStore store, UsageStore usage, Config config) {
         this.store = store;
         this.usage = usage;
         this.config = config;
     }
+
+    @Override
+    public boolean background() { return false; }
 
     @Override
     public String id() {
@@ -81,9 +96,8 @@ public final class IndexProvider implements Provider {
     public List<Hit> search(SearchQuery query) {
         List<String> tokens = query.tokens();
 
-        // Handle recent filter: if query has recentHours or kind:recent/alias:recent
         Integer recentHours = query.recentHours();
-        boolean isRecentQuery = recentHours != null || (query.kinds().contains(ItemKind.APP) && tokens.isEmpty());
+        boolean isRecentQuery = recentHours != null;
 
         if (tokens.isEmpty() && !query.hasFilters()) {
             return initial();
@@ -98,75 +112,89 @@ public final class IndexProvider implements Provider {
         // Build set of recent paths if this is a recent query
         Set<String> recentPaths = java.util.Collections.emptySet();
         if (isRecentQuery) {
-            int hours = recentHours != null ? recentHours : 24;
-            recentPaths = new java.util.HashSet<>(usage.getRecent(hours, 200));
+            recentPaths = new java.util.HashSet<>(usage.getRecent(recentHours, 200));
         }
 
-        for (IndexEntry entry : store.entries()) {
-            if (!query.accepts(entry)) {
-                continue;
-            }
-
-            // Filter for recent items if requested
-            if (isRecentQuery && !recentPaths.contains(entry.pathLower())) {
-                continue;
-            }
-
-            int total = tokens.isEmpty() ? FILTER_ONLY_BASE : 0;
-            boolean matchedAll = true;
-
-            for (String token : tokens) {
-                int best = FuzzyMatcher.scoreToken(
-                        token, entry.nameLower(), entry.nameAcronym(), entry.pathLower());
-                if (best < 0) {
-                    matchedAll = false;
-                    break;
+        SearchSnapshot snapshot = store.snapshot();
+        long required = SearchSnapshot.requiredBits(query);
+        long nameMask = 0, anyMask = 0;
+        int longest = 0;
+        for (String token : tokens) {
+            if (token.length() == 1) nameMask |= SearchSnapshot.mask(token);
+            else anyMask |= SearchSnapshot.mask(token);
+            longest = Math.max(longest, token.length());
+        }
+        int ceiling = tokens.isEmpty() ? FILTER_ONLY_BASE : tokens.size() * FuzzyMatcher.NAME_PREFIX;
+        // Two incompatible prefixes cannot both start the same title. For short tokens,
+        // even a best-case non-prefix subsequence scores below WORD_PREFIX.
+        if (tokens.size() == 2 && longest <= 40 && !tokens.get(0).startsWith(tokens.get(1))
+                && !tokens.get(1).startsWith(tokens.get(0))) {
+            ceiling = FuzzyMatcher.NAME_PREFIX + FuzzyMatcher.WORD_PREFIX;
+        }
+        String preferred = usage.preferred(query.normalized());
+        BitSet boosts = boostedBlocks(snapshot);
+        boolean appsOnly = query.kinds().size() == 1 && query.kinds().contains(ItemKind.APP);
+        String canonical = tokens.size() == 1 ? SynonymRegistry.getCanonical(tokens.getFirst()) : null;
+        for (int blockIndex = 0; blockIndex < snapshot.blocks().size(); blockIndex++) {
+            var block = snapshot.blocks().get(blockIndex);
+            boolean boosted = boosts.get(blockIndex);
+            if (Thread.currentThread().isInterrupted()) return List.of();
+            if (!block.hasApps()) {
+                if (appsOnly || (block.names() & nameMask) != nameMask
+                        || ((block.names() | block.paths()) & anyMask) != anyMask) continue;
+                // Without personalization, a block of longer names can at best score
+                // a prefix per token. Long subsequences need the full scorer.
+                if (!boosted && longest < block.shortest() && longest <= 64) {
+                    if (ceiling - block.minDepth() <= threshold) continue;
                 }
-                total += best;
+                if (!snapshot.allowsPairs(blockIndex, tokens)) continue;
             }
-
-            if (!matchedAll || total + MAX_BONUS < threshold) {
-                continue;
-            }
-
-            // Once the heap is full, equal-scoring candidates can't improve it. Skipping them
-            // before the usage lookup is what keeps a query that matches the whole corpus fast.
-            if (top.size() >= limit && total <= threshold) {
-                continue;
-            }
-
-            if (entry.item().kind() == ItemKind.APP) {
-                total += 12;
-            }
-            total += usage.boostNormalized(entry.pathLower());
-            total -= Math.min(entry.pathDepth(), 12);
-
-            if (total < threshold) {
-                continue;
-            }
-
-            top.add(new Hit(entry.item(), total));
-            if (top.size() > limit) {
-                top.poll();
-            }
-            if (top.size() == limit && top.peek() != null) {
-                threshold = top.peek().score();
+            for (int i = block.start(); i < block.end(); i++) {
+                if (!block.hasApps() && required != 0 && !snapshot.allowsRow(i, required)) continue;
+                IndexEntry entry = snapshot.entries().get(i);
+                if (!query.accepts(entry) || isRecentQuery && !recentPaths.contains(entry.pathLower())) continue;
+                int total = score(entry, tokens, canonical);
+                if (total < 0) continue;
+                if (entry.item().kind() == ItemKind.APP) total += 12;
+                total -= Math.min(entry.pathDepth(), 12);
+                if (boosted) {
+                    total += usage.boostNormalized(entry.pathLower());
+                    if (entry.pathLower().equals(preferred)) total += 500;
+                }
+                if (total <= threshold) continue;
+                top.add(new Hit(entry.item(), total));
+                if (top.size() > limit) top.poll();
+                if (top.size() == limit) threshold = top.element().score();
             }
         }
 
         return new ArrayList<>(top);
     }
 
+    private static int score(IndexEntry entry, List<String> tokens, String canonical) {
+        if (tokens.isEmpty()) return FILTER_ONLY_BASE;
+        int total = 0;
+        for (String token : tokens) {
+            int best = FuzzyMatcher.scoreToken(token, entry.nameLower(), entry.nameAcronym(), entry.pathLower());
+            if (entry.item().kind() == ItemKind.APP && best < FuzzyMatcher.ACRONYM) {
+                if (canonical != null && entry.nameLower().contains(canonical)) best = FuzzyMatcher.ACRONYM;
+                else if (FuzzyMatcher.nearWord(token, entry.nameLower())) best = 600;
+                else if (token.length() >= 7 && token.length() <= 32
+                        && entry.nameLower().regionMatches(0, token, 0, 2)
+                        && dev.lumen.core.FuzzyMatch.checkWordPrefix(token, entry.nameLower(), 2).matches()) {
+                    best = Math.max(best, 450);
+                }
+            }
+            if (best < 0) return -1;
+            total += best;
+        }
+        return total;
+    }
+
     /** Empty query: recently and frequently used apps, then the rest alphabetically. */
     @Override
     public List<Hit> initial() {
-        List<IndexEntry> apps = new ArrayList<>();
-        for (IndexEntry entry : store.entries()) {
-            if (entry.item().kind() == ItemKind.APP) {
-                apps.add(entry);
-            }
-        }
-
+        List<IndexEntry> apps = new ArrayList<>(store.snapshot().apps());
         apps.sort(Comparator
                 .comparingInt((IndexEntry e) -> usage.isPinnedNormalized(e.pathLower()) ? 0 : 1)
                 .thenComparing((IndexEntry a, IndexEntry b) -> Long.compare(

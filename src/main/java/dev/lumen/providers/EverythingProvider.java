@@ -72,8 +72,29 @@ public final class EverythingProvider implements Provider {
     }
 
     @Override
+    public long timeoutMillis() { return 500; }
+
+    // Native calls can outlive an interrupted Future. Serialize SDK state across requests.
+    private static final java.util.concurrent.locks.ReentrantLock nativeLock =
+            new java.util.concurrent.locks.ReentrantLock();
+
+    @Override
     public List<Hit> search(SearchQuery query) {
-        if (query.isEmpty()) {
+        try {
+            nativeLock.lockInterruptibly();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        }
+        try {
+            return nativeSearch(query);
+        } finally {
+            nativeLock.unlock();
+        }
+    }
+
+    private List<Hit> nativeSearch(SearchQuery query) {
+        if (query.isEmpty() || query.recentHours() != null) {
             return List.of();
         }
 
@@ -101,10 +122,12 @@ public final class EverythingProvider implements Provider {
             return List.of();
         }
 
+        String preference = usage == null ? null : usage.preferred(query.normalized());
         int count = lib.Everything_GetNumResults();
         char[] buffer = new char[32768];
         List<Hit> hits = new ArrayList<>(Math.min(count, config.maxResults));
         for (int i = 0; i < count && hits.size() < config.maxResults * 2; i++) {
+            if (Thread.currentThread().isInterrupted()) return List.of();
             int length = lib.Everything_GetResultFullPathNameW(i, buffer, buffer.length);
             if (length <= 0) {
                 continue;
@@ -146,7 +169,8 @@ public final class EverythingProvider implements Provider {
             }
 
             total -= FULL_DISK_PENALTY;
-            total += usage == null ? 0 : usage.boost(path);
+            total += usage == null ? 0 : usage.boostNormalized(pathLower);
+            if (pathLower.equals(preference)) total += 500;
             if (item.kind() == ItemKind.APP) {
                 total += 12;
             }

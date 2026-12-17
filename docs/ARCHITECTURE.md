@@ -19,23 +19,20 @@ The "backend" is still Java — it is simply in-process, which is the point. `Pr
 `IndexStore`, `SearchEngine` and `Indexer` have no JavaFX imports, so moving them behind an
 IPC boundary later (if a different front end is ever wanted) is mechanical.
 
-## Latency budget
+## Search execution
 
-```
-hotkey thread ──WM_HOTKEY──▶ Platform.runLater ──▶ Overlay.show()      ~5 ms
-                                                    │
-keystroke ──▶ refresh() ──▶ SearchEngine.search() ──┘                 1–3 ms
-                                 │
-                                 ├─ CalculatorProvider   (<0.1 ms)
-                                 ├─ IndexProvider        (fuzzy scan)
-                                 └─ WebSearchProvider    (<0.1 ms)
-```
+The overlay submits each text change to `SearchCoordinator`. Its virtual threads call
+`SearchEngine.plan`, fan out to eligible providers, and merge completed batches off the FX
+thread. A new submission or dismissal interrupts pending work. Each queued JavaFX delivery
+checks the identity of its request, including callbacks queued before cancellation.
 
-`SearchEngine.search()` is called synchronously from the text listener. For 3.4k items a
-typical query is 0.5–2 ms; on a synthetic 120k-item corpus it is 2–11 ms p50 depending on how
-much of the corpus matches, with the worst case (a token present in almost every name) around
-11 ms p50 / 14 ms p95. If that ever stops being true, the fix is a worker thread with a
-request id — not a redesign.
+The index, terminal, calculator and web fallback form the local batch. Native sources have
+500 ms deadlines and serialize access to their native state. The default provider deadline
+is 1500 ms. Timing out releases the coordinator even when an underlying Windows call cannot
+be interrupted. Explicit AI results use a separate backend timeout after returning a placeholder.
+`SearchEngine.search` remains synchronous for tests and offline comparisons.
+
+See [Phase 1 measurements](PHASE1.md) for the benchmark methodology and limitations.
 
 Three details make the scan cheap:
 
@@ -46,8 +43,11 @@ Three details make the scan cheap:
    word-prefix and contains checks, compares the cached acronym, and only then falls back to
    a subsequence scan. Path matching is skipped for one-character tokens so the drive letter
    cannot match every path.
-3. **Atomic list swap** — `IndexStore` holds an `AtomicReference<List<IndexEntry>>`. Readers
-   never lock; the indexer builds a new list and swaps it in one write.
+3. **Atomic snapshot** — `IndexStore` publishes normalized entries, the app list, row
+   filters and 256-row block summaries together. The index provider skips impossible
+   matches and blocks whose best possible score cannot enter the top results. It checks
+   pinned and used paths before applying the score bound. Filter collisions only cause
+   additional checks. Every surviving candidate goes through the full scorer.
 
 ## Indexing
 
@@ -105,9 +105,10 @@ then adds a bounded usage boost (+3 per open, max 60, plus +18 if used in the la
 subtracts a small path-depth penalty. `CalculatorProvider` returns score 100 000 so a valid
 expression is always the first row. `WebSearchProvider` returns 0 and therefore sits last.
 
-Ties are broken by title length and then alphabetically, so results are stable between
-keystrokes. Once the bounded top-K heap is full, equal-scoring candidates are skipped before
-the usage lookup; that is what keeps a query matching the whole corpus fast.
+A selected app, folder or file can receive a 500-point bonus for the same query in this
+session. Pins add 1000. Usage is applied once by the provider. The merge uses result kind
+and target identity to deduplicate. Equal scores are resolved by fuzzy, synonym and token
+bonuses, then title length, title and path.
 
 ## Query syntax
 
