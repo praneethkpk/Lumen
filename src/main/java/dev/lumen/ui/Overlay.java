@@ -233,12 +233,24 @@ public final class Overlay {
         // it to the stage's size (that also keeps the stage sized to the content).
         shell.setMaxWidth(Region.USE_PREF_SIZE);
         shell.setMaxHeight(Region.USE_PREF_SIZE);
-        shell.setPadding(new Insets(14, 16, 12, 16));
+        shell.setPadding(new Insets(16, 16, 12, 16));
 
         field.getStyleClass().add("search-field");
         field.setPromptText("Search apps, files, or ask anything…");
         HBox.setHgrow(field, Priority.ALWAYS);
+        Label clear = new Label("×");
+        clear.getStyleClass().add("clear-button");
+        clear.setVisible(false);
+        clear.setManaged(false);
+        clear.setOnMousePressed(event -> {
+            field.clear();
+            field.requestFocus();
+            event.consume();
+        });
         field.textProperty().addListener((obs, old, value) -> {
+            boolean hasText = value != null && !value.isEmpty();
+            clear.setVisible(hasText);
+            clear.setManaged(hasText);
             closeActions();
             clearError();
             refresh(true);
@@ -261,13 +273,15 @@ public final class Overlay {
 
         // The search bar is one pill: the magnifier and the Esc keycap float inside it so
         // the text field reads as a single control rather than three stacked widgets.
-        StackPane searchPill = new StackPane(field, glyph, keycap);
+        StackPane searchPill = new StackPane(field, glyph, clear, keycap);
         searchPill.getStyleClass().add("search-pill");
         searchPill.setMinHeight(48);
         searchPill.setPrefHeight(48);
         searchPill.setMaxHeight(48);
         StackPane.setAlignment(glyph, Pos.CENTER_LEFT);
         StackPane.setMargin(glyph, new Insets(0, 0, 0, 15));
+        StackPane.setAlignment(clear, Pos.CENTER_RIGHT);
+        StackPane.setMargin(clear, new Insets(0, 56, 0, 0));
         StackPane.setAlignment(keycap, Pos.CENTER_RIGHT);
         StackPane.setMargin(keycap, new Insets(0, 10, 0, 0));
         field.focusedProperty().addListener((obs, was, focused) -> {
@@ -287,7 +301,7 @@ public final class Overlay {
 
         list.getStyleClass().add("result-list");
         list.setFocusTraversable(false);
-        list.setFixedCellSize(ROW_HEIGHT);
+        // Cells vary in height: the first row of each group carries a header above it.
         list.setCellFactory(view -> new ResultCell());
         list.setPlaceholder(emptyState());
 
@@ -376,7 +390,7 @@ public final class Overlay {
     private static Region magnifier() {
         Canvas canvas = new Canvas(20, 20);
         GraphicsContext gc = canvas.getGraphicsContext2D();
-        gc.setStroke(Color.web("#9ba1a9"));
+        gc.setStroke(Color.web("#a9afb8"));
         gc.setLineWidth(1.7);
         gc.strokeOval(2.5, 2.5, 11, 11);
         gc.strokeLine(12.5, 12.5, 17.5, 17.5);
@@ -711,7 +725,19 @@ public final class Overlay {
             return;
         }
         int rows = Math.min(list.getItems().size(), MAX_VISIBLE_ROWS);
-        double height = rows == 0 ? 60 : rows * ROW_HEIGHT + 4;
+        int headers = 0;
+        if (rows > 0) {
+            Object previousKind = null;
+            for (int i = 0; i < rows; i++) {
+                Object kind = list.getItems().get(i).item().kind();
+                if (kind != previousKind) {
+                    headers++;
+                    previousKind = kind;
+                }
+            }
+        }
+        double height = rows == 0 ? 60
+                : rows * ROW_HEIGHT + headers * ResultCell.HEADER_HEIGHT + 4;
 
         list.setMinHeight(height);
         list.setPrefHeight(height);
@@ -769,8 +795,8 @@ public final class Overlay {
             backdropClip.setY(shellBounds.getMinY());
             backdropClip.setWidth(shellBounds.getWidth());
             backdropClip.setHeight(shellBounds.getHeight());
-            backdropClip.setArcWidth(52);
-            backdropClip.setArcHeight(52);
+            backdropClip.setArcWidth(56);
+            backdropClip.setArcHeight(56);
         }
         if (backdrop.getImage() != null && root != null) {
             // Crop the screenshot to exactly the window's on-screen rect, so the blurred

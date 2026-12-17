@@ -16,6 +16,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -26,10 +27,15 @@ import java.util.concurrent.atomic.AtomicReference;
  * its badge immediately and upgrades to the icon when it arrives. The cell is reused by
  * {@code ListView}, so a late callback checks that the row still shows the same result before
  * touching it.
+ *
+ * <p>The first row of each kind also carries its group header above the row. The cell grows
+ * by {@link #HEADER_HEIGHT} to make room, so the list uses variable-height cells instead of
+ * a fixed row stride.
  */
 public final class ResultCell extends ListCell<Hit> {
 
     private static final double ICON_SIZE = 22;
+    static final double HEADER_HEIGHT = 30;
 
     private final HBox root = new HBox(12);
     private final StackPane badge = new StackPane();
@@ -40,10 +46,12 @@ public final class ResultCell extends ListCell<Hit> {
     private final Label action = new Label();
     private final VBox text = new VBox(2, title, subtitle);
 
-    private static final ThreadLocal<ItemKind> LAST_KIND = ThreadLocal.withInitial(() -> null);
-
     public ResultCell() {
         getStyleClass().add("result-cell");
+        root.getStyleClass().add("result-row");
+        root.setMinHeight(56);
+        root.setPrefHeight(56);
+        root.setMaxHeight(56);
 
         badge.getStyleClass().add("badge");
         badge.setMinSize(32, 32);
@@ -86,7 +94,6 @@ public final class ResultCell extends ListCell<Hit> {
 
         if (empty || hit == null) {
             setGraphic(null);
-            LAST_KIND.set(null);
             return;
         }
 
@@ -108,25 +115,40 @@ public final class ResultCell extends ListCell<Hit> {
         }
 
         ItemKind currentKind = item.kind();
-        ItemKind lastKind = LAST_KIND.get();
-        if (lastKind != null && lastKind != currentKind) {
-            VBox container = new VBox(0);
-            HBox header = createGroupHeader(currentKind, 1);
+        List<Hit> items = getListView() == null ? List.of() : getListView().getItems();
+        int index = getIndex();
+        boolean firstOfGroup = index <= 0 || index >= items.size()
+                || items.get(index - 1).item().kind() != currentKind;
+
+        if (firstOfGroup) {
+            HBox header = createGroupHeader(currentKind, groupCount(items, index, currentKind));
             header.getStyleClass().add("result-group-header-wrapper");
-            container.getChildren().addAll(header, root);
+            VBox container = new VBox(0, header, root);
             setGraphic(container);
         } else {
             setGraphic(root);
         }
-        LAST_KIND.set(currentKind);
+    }
+
+    private static int groupCount(List<Hit> items, int index, ItemKind kind) {
+        int start = index;
+        while (start > 0 && items.get(start - 1).item().kind() == kind) {
+            start--;
+        }
+        int end = index;
+        while (end + 1 < items.size() && items.get(end + 1).item().kind() == kind) {
+            end++;
+        }
+        return end - start + 1;
     }
 
     private HBox createGroupHeader(ItemKind kind, int count) {
         HBox header = new HBox(12);
         header.getStyleClass().add("result-group-header");
         header.setAlignment(Pos.CENTER_LEFT);
-        header.setMinHeight(26);
-        header.setPrefHeight(26);
+        header.setMinHeight(HEADER_HEIGHT);
+        header.setPrefHeight(HEADER_HEIGHT);
+        header.setMaxHeight(HEADER_HEIGHT);
         Label label = new Label(headerLabel(kind, count));
         label.getStyleClass().add("result-group-label");
 
@@ -134,7 +156,7 @@ public final class ResultCell extends ListCell<Hit> {
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         header.getChildren().addAll(label, spacer);
-        header.setPadding(new Insets(6, 14, 2, 14));
+        header.setPadding(new Insets(8, 14, 2, 14));
 
         return header;
     }
