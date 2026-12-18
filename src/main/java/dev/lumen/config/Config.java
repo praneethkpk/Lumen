@@ -127,6 +127,7 @@ public final class Config {
 
     /** Reading copied text and persisting history require separate consent. */
     public volatile boolean enableClipboardHistory = false;
+    public volatile boolean clipboardImages = false;
     public volatile boolean persistClipboardHistory = false;
 
     /** User-defined custom commands (name -> command line). */

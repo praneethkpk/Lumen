@@ -148,6 +148,9 @@ public final class Overlay {
         this.launcher = new ResultLauncher(this::dismissForAction, this::show, this::showError,
                 Overlay::copyToClipboard);
         launcher.acceptCalculation = engine::acceptCalculation;
+        launcher.history = engine.clipboard();
+        launcher.refreshHistory = () -> refresh(true);
+        preview.history = launcher.history;
         this.resultActions = new ResultActions(launcher, path -> engine.rememberOpen(query(), path), usage);
     }
 
@@ -408,7 +411,7 @@ public final class Overlay {
         list.setAccessibleText("Search results");
         list.setFocusTraversable(false);
         list.setFixedCellSize(preferences.rowHeight);
-        list.setCellFactory(view -> new ResultCell(field::getText, usage));
+        list.setCellFactory(view -> new ResultCell(field::getText, usage, launcher.history));
         list.setPrefHeight(preferences.rowHeight);
         list.setMinHeight(0);
         list.setPlaceholder(emptyState());

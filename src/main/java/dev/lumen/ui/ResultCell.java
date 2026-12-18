@@ -45,7 +45,12 @@ public final class ResultCell extends ListCell<Hit> {
     private final HBox headline = new HBox(title, match, suffix);
     private final VBox text = new VBox(2, headline, subtitle);
 
-    public ResultCell(Supplier<String> query, UsageStore usage) {
+    private final dev.lumen.providers.ClipboardProvider history;
+
+    public ResultCell(Supplier<String> query, UsageStore usage) { this(query, usage, null); }
+
+    ResultCell(Supplier<String> query, UsageStore usage, dev.lumen.providers.ClipboardProvider history) {
+        this.history = history;
         this.query = query;
         this.usage = usage;
         root.prefWidthProperty().bind(widthProperty().subtract(2));
@@ -129,6 +134,10 @@ public final class ResultCell extends ListCell<Hit> {
         setAccessibleText(value + ", " + kind + ", " + item.subtitle());
 
         Image ready = ShellIcons.cached(item);
+        if (item.kind() == dev.lumen.core.ItemKind.CLIPBOARD && history != null) {
+            byte[] bytes = history.thumbnail(item.path());
+            if (bytes != null) ready = new Image(new java.io.ByteArrayInputStream(bytes));
+        }
         if (ready != null) {
             showIcon(ready);
         } else {

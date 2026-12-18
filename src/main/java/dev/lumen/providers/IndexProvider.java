@@ -93,8 +93,45 @@ public final class IndexProvider implements Provider {
         return search(SearchQuery.parse(query));
     }
 
+    // Backspacing and re-opening a recent query should not rescan unchanged files.
+    // Only local filename hits are cached. Time-filtered queries always run live.
+    private record Cached(long created, List<Hit> hits) {}
+    private final java.util.LinkedHashMap<SearchQuery, Cached> recent =
+            new java.util.LinkedHashMap<>(32, .75f, true);
+    private java.lang.ref.WeakReference<SearchSnapshot> cachedIndex = new java.lang.ref.WeakReference<>(null);
+    private long cachedUsage;
+    private int cachedLimit;
+
     @Override
     public List<Hit> search(SearchQuery query) {
+        SearchSnapshot snapshot = store.snapshot();
+        int limit = Math.min(config.maxResults * 3, 400);
+        if (query.recentHours() != null || query.raw().length() > 128 || query.isEmpty())
+            return scan(query, snapshot, limit);
+        long revision = usage.revision();
+        synchronized (recent) {
+            if (cachedIndex.get() != snapshot || cachedUsage != revision || cachedLimit != limit) {
+                recent.clear();
+                cachedIndex = new java.lang.ref.WeakReference<>(snapshot);
+                cachedUsage = revision;
+                cachedLimit = limit;
+            }
+            Cached previous = recent.get(query);
+            if (previous != null && System.nanoTime() - previous.created() < 30_000_000_000L)
+                return previous.hits();
+        }
+        List<Hit> hits = List.copyOf(scan(query, snapshot, limit));
+        synchronized (recent) {
+            if (!Thread.currentThread().isInterrupted() && cachedIndex.get() == snapshot
+                    && cachedUsage == revision && cachedLimit == limit) {
+                recent.put(query, new Cached(System.nanoTime(), hits));
+                if (recent.size() > 32) recent.pollFirstEntry();
+            }
+        }
+        return hits;
+    }
+
+    private List<Hit> scan(SearchQuery query, SearchSnapshot snapshot, int limit) {
         List<String> tokens = query.tokens();
 
         Integer recentHours = query.recentHours();
@@ -106,7 +143,6 @@ public final class IndexProvider implements Provider {
 
         // Bounded top-K instead of "collect every match, then sort". On a single-character
         // query against a 120k index that difference is 90 ms p95 vs ~2 ms.
-        int limit = Math.min(config.maxResults * 3, 400);
         PriorityQueue<Hit> top = new PriorityQueue<>(limit + 1, Comparator.comparingInt(Hit::score));
         int threshold = Integer.MIN_VALUE;
 
@@ -116,7 +152,6 @@ public final class IndexProvider implements Provider {
             recentPaths = new java.util.HashSet<>(usage.getRecent(recentHours, 200));
         }
 
-        SearchSnapshot snapshot = store.snapshot();
         long required = SearchSnapshot.requiredBits(query);
         long nameMask = 0, anyMask = 0;
         int longest = 0;

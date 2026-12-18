@@ -156,7 +156,7 @@ public final class LumenApp extends Application {
                 () -> Platform.runLater(this::openSettings),
                 () -> ShellLauncher.open(Config.dataDir().resolve("lumen.log").toString()),
                 () -> ShellLauncher.open(Config.dataDir().toString()),
-                this::quit
+                this::quit, clipboardProvider::pause
         );
         mark("tray requested");
 

@@ -7,7 +7,10 @@ import java.util.*;
 
 /** Run unmodified against either phase's compiled classes. Interleave queries to avoid hot-key bias. */
 public final class SearchComparison {
-    static final List<String> QUERIES = Boolean.getBoolean("stress")
+    // More than one cache capacity between identical inputs.
+    static final List<String> QUERIES = Boolean.getBoolean("distinct")
+            ? java.util.stream.IntStream.range(0, 64).mapToObj(i -> "report " + (1000 + i)).toList()
+            : Boolean.getBoolean("stress")
             ? List.of("99999", "report-999999", "in:workspace74 invoice", "ext:zip 812")
             : List.of("c","chr","chrome","report","quarterly report",
             "vsc","ext:pdf","in:documents report","apps chrome");

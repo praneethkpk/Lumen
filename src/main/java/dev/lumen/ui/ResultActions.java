@@ -35,6 +35,7 @@ final class ResultActions {
 
         /** Pastes text and dismisses the overlay. */
         void paste(String text);
+        default void pinClipboard(String key) {}
 
         /** Runs a system command and dismisses the overlay. */
         void runCommand(String commandName);
@@ -120,8 +121,11 @@ final class ResultActions {
                     () -> target.calculation(item)));
             case WEB -> actions.add(new ActionMenu.Action("Search the web", "Enter",
                     () -> target.open(item)));
-            case CLIPBOARD -> actions.add(new ActionMenu.Action("Paste", "Enter",
-                    () -> target.paste(item.path())));
+            case CLIPBOARD -> {
+                actions.add(new ActionMenu.Action("Paste", "Enter", () -> target.paste(item.path())));
+                actions.add(new ActionMenu.Action(item.subtitle().startsWith("Pinned") ? "Unpin" : "Pin", "",
+                        () -> target.pinClipboard(item.path())));
+            }
             case COMMAND -> {
                 if (item.path().startsWith("snippet:")) {
                     actions.add(new ActionMenu.Action("Paste snippet", "Enter", () -> target.runCommand(item.path())));

@@ -111,8 +111,12 @@ $jpackageArgs = @(
     '--java-options', '-XX:ActiveProcessorCount=4',
     '--java-options', '-XX:CICompilerCount=2',
     '--java-options', '-XX:TieredStopAtLevel=1',
-    '--java-options', '-XX:MinHeapFreeRatio=10',
-    '--java-options', '-XX:MaxHeapFreeRatio=25'
+    '--java-options', '-Dprism.order=sw',
+    '--java-options', '-XX:NewRatio=14',
+    '--java-options', '-XX:-ShrinkHeapInSteps',
+    '--java-options', '-XX:-UsePerfData',
+    '--java-options', '-XX:MinHeapFreeRatio=1',
+    '--java-options', '-XX:MaxHeapFreeRatio=3'
 )
 
 if (-not $FullRuntime) {

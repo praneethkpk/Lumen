@@ -124,24 +124,29 @@ final class ResultLauncher implements ResultActions.Target {
         clipboard.accept(text);
     }
 
-    @Override
-    public void paste(String text) {
-        hide.run();
-        clipboard.accept(text);
-        // Use Java Robot to paste (Ctrl+V)
-        afterRelease(() -> {
+    dev.lumen.providers.ClipboardProvider history;
+    Runnable refreshHistory;
+
+    @Override public void pinClipboard(String key) {
+        if (history == null) return;
+        Thread.startVirtualThread(() -> {
+            history.togglePin(key);
+            javafx.application.Platform.runLater(refreshHistory);
+        });
+    }
+
+    @Override public void paste(String key) {
+        long destination = previous;
+        runInBackground(() -> {
             try {
-                java.awt.Robot robot = new java.awt.Robot();
-                robot.keyPress(java.awt.event.KeyEvent.VK_CONTROL);
-                robot.keyPress(java.awt.event.KeyEvent.VK_V);
-                robot.keyRelease(java.awt.event.KeyEvent.VK_V);
-                robot.keyRelease(java.awt.event.KeyEvent.VK_CONTROL);
+                Thread.sleep(80);
+                if (destination == 0 || history == null || !DesktopActions.restore(destination)
+                        || DesktopActions.foreground() != destination || !history.write(key)
+                        || DesktopActions.foreground() != destination) return false;
+                DesktopActions.chord(KeyEvent.VK_CONTROL, KeyEvent.VK_V);
                 return true;
-            } catch (Exception e) {
-                System.err.println("[paste] failed: " + e.getMessage());
-                return false;
-            }
-        }, "Could not paste");
+            } catch (Exception ex) { return false; }
+        }, "Could not paste into the previous window");
     }
 
     @Override

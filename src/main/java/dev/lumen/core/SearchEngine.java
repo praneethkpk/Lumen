@@ -42,6 +42,11 @@ public final class SearchEngine {
         else usage.recordChoice(route == null ? raw : route.query().raw(), path);
     }
 
+    public dev.lumen.providers.ClipboardProvider clipboard() {
+        for (Provider p : providers) if (p instanceof dev.lumen.providers.ClipboardProvider c) return c;
+        return null;
+    }
+
     /** Touch just the local match/ranking path after OS page reclamation. */
     public void warmLocal() {
         for (Provider p : providers) {

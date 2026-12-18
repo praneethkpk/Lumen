@@ -524,22 +524,35 @@ public final class SettingsWindow {
         VBox vbox = new VBox(8);
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
-        CheckBox capture = new CheckBox("Record copied text for clip searches (may include secrets)");
+        CheckBox capture = new CheckBox("Record clipboard history for clip searches (may include secrets)");
         capture.setSelected(config.enableClipboardHistory);
-        capture.setOnAction(e -> config.enableClipboardHistory = capture.isSelected());
+        capture.setOnAction(e -> {
+            config.enableClipboardHistory = capture.isSelected();
+            if (clipboard != null) clipboard.settingsChanged();
+        });
+        CheckBox images = new CheckBox("Include bitmap images up to 8 MiB");
+        images.disableProperty().bind(capture.selectedProperty().not());
+        images.setSelected(config.clipboardImages);
+        images.setOnAction(e -> {
+            config.clipboardImages = images.isSelected();
+            if (clipboard != null) clipboard.settingsChanged();
+        });
 
         // Persist clipboard history
         CheckBox persistClipboard = new CheckBox("Save new clipboard history encrypted with Windows DPAPI");
         persistClipboard.disableProperty().bind(capture.selectedProperty().not());
         persistClipboard.setSelected(config.persistClipboardHistory);
-        persistClipboard.setOnAction(e -> config.persistClipboardHistory = persistClipboard.isSelected());
+        persistClipboard.setOnAction(e -> {
+            config.persistClipboardHistory = persistClipboard.isSelected();
+            if (clipboard != null) clipboard.settingsChanged();
+        });
 
         // Max clipboard history
         Label maxClipLabel = new Label("Max clipboard entries:");
         Spinner<Integer> maxClipSpinner = new Spinner<>(10, 500, config.maxClipboardHistory);
         maxClipSpinner.valueProperty().addListener((obs, old, val) -> {
             config.maxClipboardHistory = val;
-            System.out.println("Max clipboard entries set to: " + val);
+            if (clipboard != null) clipboard.settingsChanged();
         });
 
         Button clear = new Button("Clear Lumen clipboard history…");
@@ -557,7 +570,10 @@ public final class SettingsWindow {
                 outcome.setText("Some history files could not be removed.");
             }
         });
-        vbox.getChildren().addAll(capture, persistClipboard, maxClipLabel, maxClipSpinner, clear, outcome);
+        Label note = new Label("Search with clip. Use Ctrl+K to pin. Entries expire after 30 days, including pins. "
+                + "Pausing or disabling capture keeps saved history. Clear it to delete saved copies.");
+        note.setWrapText(true);
+        vbox.getChildren().addAll(capture, images, persistClipboard, maxClipLabel, maxClipSpinner, note, clear, outcome);
 
         return new TitledPane("Clipboard", vbox);
     }

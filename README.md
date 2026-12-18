@@ -52,9 +52,12 @@ See the [settings guide and Phase 5 memory and speed comparison](docs/PHASE5.md)
   `ai`, `ask`, `chat` or `llm` followed by a space sends the prompt after a typing pause.
   You do not need to press Enter. Auto mode can fall back from installed CLIs to the HTTP endpoint.
   Select a specific backend to prevent fallback.
-- Clipboard recording is off by default. Enable it under Settings → Clipboard, then use
-  `clip` to browse copied text. Enter pastes the selection. Recording can include secrets.
-  Saving across restarts is a separate choice and uses Windows DPAPI for the current user.
+- Clipboard history is off by default. Under **Settings → Clipboard**, enable recording,
+  then optionally enable bitmap images and encrypted persistence. Search with `clip`,
+  `clip invoice` or `clip image`. Use **Ctrl+K** to pin or unpin an entry and **Enter**
+  to replace the Windows clipboard and paste into the previous window.
+  Pause capture from the tray before copying secrets. Apps can omit privacy markers.
+  See [Phase 8](docs/PHASE8.md) for storage limits and performance measurements.
   Switching recording off does not delete existing files. Clear Lumen clipboard history removes
   encrypted and legacy plaintext history from the Lumen data directory without clearing Windows' clipboard.
 - Upgrading from settings without a privacy version resets these opt-ins once. Save your

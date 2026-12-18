@@ -84,6 +84,13 @@ public final class TrayManager {
                                Runnable restartAction, Runnable settingsAction,
                                Runnable openLogAction, Runnable openDataAction,
                                Runnable quitAction) {
+        install(openAction, reindexAction, restartAction, settingsAction, openLogAction, openDataAction, quitAction, null);
+    }
+
+    public static void install(Runnable openAction, Runnable reindexAction,
+                               Runnable restartAction, Runnable settingsAction,
+                               Runnable openLogAction, Runnable openDataAction,
+                               Runnable quitAction, java.util.function.Consumer<Boolean> pauseClipboard) {
         if (!SystemTray.isSupported()) {
             System.err.println("[tray] system tray not supported");
             return;
@@ -121,6 +128,11 @@ public final class TrayManager {
                 menu.addSeparator();
                 menu.add(open);
                 menu.add(reindex);
+                if (pauseClipboard != null) {
+                    var pause = new java.awt.CheckboxMenuItem("Pause clipboard capture");
+                    pause.addItemListener(e -> pauseClipboard.accept(pause.getState()));
+                    menu.add(pause);
+                }
                 menu.add(settings);
                 menu.add(restart);
 

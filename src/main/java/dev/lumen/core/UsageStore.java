@@ -56,6 +56,7 @@ public final class UsageStore {
         SearchQuery q = SearchQuery.parse(raw);
         if (!q.tokens().isEmpty() && !q.hasFilters() && raw.length() <= 128) {
             synchronized (choices) { choices.put(q.normalized(), key(path)); }
+            revision.incrementAndGet();
         }
     }
 

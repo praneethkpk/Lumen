@@ -72,6 +72,7 @@ class PhaseZeroTest {
         assertEquals("  indent  ", engine.search("clip").getFirst().item().path());
         config.persistClipboardHistory = true;
         clip.addToHistory("secret sample");
+        clip.shutdown();
         assertFalse(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1).contains("secret sample"));
         var restored = new SearchEngine(List.of(new ClipboardProvider(config, file)), config, usage);
         assertEquals("secret sample", restored.search("clip secret").getFirst().item().path());

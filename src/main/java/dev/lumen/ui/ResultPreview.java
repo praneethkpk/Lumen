@@ -123,6 +123,7 @@ public final class ResultPreview {
         }
     }
 
+    dev.lumen.providers.ClipboardProvider history;
     private Thread pending;
     private long generation;
 
@@ -154,7 +155,15 @@ public final class ResultPreview {
 
         cancelPending();
         long request = generation;
-        if (hit.snippet() != null) {
+        if (item.kind() == dev.lumen.core.ItemKind.CLIPBOARD && item.path().startsWith("\0bitmap:")) {
+            byte[] bytes = history == null ? null : history.thumbnail(item.path());
+            if (bytes != null) {
+                thumbnail.setImage(new javafx.scene.image.Image(new java.io.ByteArrayInputStream(bytes)));
+                thumbnail.setManaged(true);
+                thumbnail.setVisible(true);
+            }
+            contentArea.setText("Clipboard image · Enter pastes the original bitmap");
+        } else if (hit.snippet() != null) {
             String snippet = hit.snippet();
             contentArea.setText(snippet);
             int start = snippet.indexOf('【');
