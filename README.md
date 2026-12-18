@@ -185,6 +185,10 @@ alias every source runs and the best result wins.
 
 ## Search inside documents
 
+Phase 8.1 hides stale excerpts when the file size or modification time changes.
+Run **Apply & scan** to index the revised text immediately on AC power.
+See the [Phase 8.1 Windows test report](docs/PHASE8.1.md).
+
 Open **Settings → Index**, add the folders you want scanned, review extensions and exclusions,
 then choose **Apply & scan**. Content indexing starts off. Once enabled, matching documents
 join filename results in the background. Try `content "invoice number"` to search only

@@ -140,20 +140,29 @@ public final class ContentProvider implements Provider, AutoCloseable {
         var hits = new ArrayList<Hit>();
         try (var db = DriverManager.getConnection("jdbc:sqlite:" + file.toUri() + "?mode=ro");
              var q = db.prepareStatement("""
-                     SELECT path,snippet(words,0,'【','】','…',32),mtime FROM words
+                     SELECT path,snippet(words,0,'【','】','…',32),mtime,size FROM words
                      JOIN docs ON docs.id=words.rowid WHERE words MATCH ?
-                     ORDER BY rank LIMIT 64""")) {
+                     ORDER BY rank""")) {
             q.setString(1, match);
             try (var rows = q.executeQuery()) {
                 int score = 900;
-                while (rows.next() && hits.size() < 12 && !Thread.currentThread().isInterrupted()) {
+                // Count accepted results, not the first batch before extension/path filters.
+                while (hits.size() < 12 && !Thread.currentThread().isInterrupted() && rows.next()) {
                     Path path = Path.of(rows.getString(1));
                     String name = path.getFileName().toString();
                     var item = IndexItem.file(name, path.toString(), "Content · " + path.getParent());
                     var entry = IndexEntry.of(item);
                     if (query.recentHours() != null && rows.getLong(3) <
                             System.currentTimeMillis() - query.recentHours() * 3600000L) continue;
-                    if (!query.accepts(entry) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue;
+                    if (!query.accepts(entry)) continue;
+                    try {
+                        var attrs = Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class,
+                                LinkOption.NOFOLLOW_LINKS);
+                        if (!attrs.isRegularFile() || attrs.isOther() || attrs.size() != rows.getLong(4)
+                                || attrs.lastModifiedTime().toMillis() != rows.getLong(3)) continue;
+                    } catch (IOException | SecurityException unavailable) {
+                        continue;
+                    }
                     int bonus = entry.nameLower().contains(query.normalized()) ? 200 : 0;
                     hits.add(new Hit(item, score-- + bonus, rows.getString(2)));
                 }

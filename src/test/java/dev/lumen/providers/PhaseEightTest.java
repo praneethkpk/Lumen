@@ -78,6 +78,46 @@ class PhaseEightTest {
         assertEquals(List.of("saved"), restored.search("clip").stream().map(h -> h.item().path()).toList());
     }
 
+    @Test void unpinDoesNotMakeOldCopyNewestOnRestart() throws Exception {
+        config.persistClipboardHistory = true;
+        var file = dir.resolve("pin.db");
+        var provider = new ClipboardProvider(config, file);
+        provider.addToHistory("older");
+        provider.addToHistory("newer");
+        provider.shutdown();
+        for (int i = 0; i < 2; i++) {
+            provider = new ClipboardProvider(config, file);
+            provider.togglePin("older");
+            provider.shutdown();
+        }
+        var restored = new ClipboardProvider(config, file);
+        assertEquals("newer", new SearchEngine(List.of(restored),config,usage).search("clip").getFirst().item().path());
+    }
+
+    @Test void corruptedRowDoesNotEraseOtherCopies() throws Exception {
+        config.persistClipboardHistory = true;
+        var file = dir.resolve("recover.db");
+        var history = new ClipboardProvider(config, file);
+        history.addToHistory("kept");
+        history.shutdown();
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + file);
+             var stmt = db.createStatement()) {
+            stmt.executeUpdate("INSERT INTO clips VALUES('bad',X'010203')");
+        }
+        var restored = new ClipboardProvider(config, file);
+        assertTrue(restored.restoreFailed());
+        assertEquals("kept", new SearchEngine(List.of(restored), config, usage).search("clip").getFirst().item().path());
+        restored.addToHistory("session");
+        restored.shutdown();
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + file);
+             var rows = db.createStatement().executeQuery("SELECT count(*) FROM clips")) {
+            assertTrue(rows.next());
+            assertEquals(2, rows.getInt(1));
+        }
+        restored.clearHistory();
+        assertFalse(restored.restoreFailed());
+    }
+
     @Test void clearCancelsPendingWrites() throws Exception {
         config.persistClipboardHistory = true;
         var file = dir.resolve("clear.db");

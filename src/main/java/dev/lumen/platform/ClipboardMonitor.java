@@ -36,14 +36,21 @@ public final class ClipboardMonitor implements AutoCloseable {
     private static final int TEXT = 13, DIB = 8, UPDATE = 0x031D;
     private final int exclude = register(EXCLUDE), ignore = register(IGNORE), history = register(HISTORY);
     private final BooleanSupplier enabled, images;
-    private final Consumer<Copy> receiver;
+    private final BiConsumer<Copy,Long> receiver;
     private final LifecycleWindow.WndProc procedure = this::message;
     private volatile HWND window;
     private volatile boolean closed, registered;
     private volatile int ignoredSequence;
+    // Tokens are unique across listener replacements, including disable/re-enable.
+    private static final java.util.concurrent.atomic.AtomicLong sequence = new java.util.concurrent.atomic.AtomicLong();
+    private volatile long generation = sequence.incrementAndGet();
     public record Copy(String text, byte[] bitmap) {}
 
     public ClipboardMonitor(BooleanSupplier enabled, BooleanSupplier images, Consumer<Copy> receiver) {
+        this(enabled, images, (copy, ticket) -> receiver.accept(copy));
+    }
+
+    public ClipboardMonitor(BooleanSupplier enabled, BooleanSupplier images, BiConsumer<Copy,Long> receiver) {
         this.enabled = enabled;
         this.images = images;
         this.receiver = receiver;
@@ -56,7 +63,10 @@ public final class ClipboardMonitor implements AutoCloseable {
         return id;
     }
 
-    public void skipCurrent() { ignoredSequence = DesktopActions.clipboardVersion(); }
+    public synchronized void skipCurrent() {
+        ignoredSequence = DesktopActions.clipboardVersion();
+        generation = sequence.incrementAndGet();
+    }
 
     private void listen() {
         var wc = new WinUser.WNDCLASSEX();
@@ -87,11 +97,15 @@ public final class ClipboardMonitor implements AutoCloseable {
         }
     }
 
+    long generation() { return generation; }
+    public boolean current(long ticket) { return !closed && generation == ticket; }
+
     private LRESULT message(HWND hwnd, int code, WPARAM w, LPARAM l) {
+        long ticket = generation;
         if (code == UPDATE && !closed && enabled.getAsBoolean()) {
             try {
                 Copy copy = capture();
-                if (copy != null && !closed && enabled.getAsBoolean()) receiver.accept(copy);
+                if (copy != null && current(ticket) && enabled.getAsBoolean()) receiver.accept(copy, ticket);
             } catch (RuntimeException failure) {
                 System.err.println("[clipboard] skipped unavailable entry");
             }
@@ -152,7 +166,11 @@ public final class ClipboardMonitor implements AutoCloseable {
 
     public boolean write(Copy copy) {
         HWND owner = window;
-        if (owner == null || closed || !API.OpenClipboard(owner)) return false;
+        if (owner == null || closed) return false;
+        for (int attempt = 0; !API.OpenClipboard(owner); attempt++) {
+            if (closed || attempt >= 5) return false;
+            java.util.concurrent.locks.LockSupport.parkNanos(5_000_000);
+        }
         try {
             if (!API.EmptyClipboard() || !set(exclude, new byte[4])) return false;
             return copy.bitmap() != null ? set(DIB, copy.bitmap())

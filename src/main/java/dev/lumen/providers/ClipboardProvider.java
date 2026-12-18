@@ -30,6 +30,9 @@ public final class ClipboardProvider implements Provider {
     private final Set<String> sessionOnly = new HashSet<>();
     private volatile boolean paused, stopped;
     private boolean loaded;
+    private boolean restoreFailed;
+
+    public synchronized boolean restoreFailed() { return restoreFailed; }
 
     public ClipboardProvider(Config config) {
         this(config, Config.dataDir().resolve("clipboard.db"));
@@ -54,7 +57,11 @@ public final class ClipboardProvider implements Provider {
 
     public synchronized void settingsChanged() {
         if (nativeCapture && !stopped && config.enableClipboardHistory && monitor == null) {
-            monitor = new ClipboardMonitor(this::recording, () -> config.clipboardImages, this::capture);
+            monitor = new ClipboardMonitor(this::recording, () -> config.clipboardImages, (copy, ticket) -> {
+                synchronized (this) {
+                    if (monitor != null && monitor.current(ticket)) capture(copy);
+                }
+            });
         } else if (!config.enableClipboardHistory && monitor != null) {
             monitor.close();
             monitor = null;
@@ -80,7 +87,17 @@ public final class ClipboardProvider implements Provider {
                 try (var db = connect(); var stmt = db.createStatement();
                      var rows = stmt.executeQuery("SELECT payload FROM clips ORDER BY rowid DESC LIMIT 500")) {
                     while (rows.next()) {
-                        var entry = Json.mapper().readValue(Crypt32Util.cryptUnprotectData(rows.getBytes(1)), Entry.class);
+                        Entry entry;
+                        try {
+                            entry = Json.mapper().readValue(Crypt32Util.cryptUnprotectData(rows.getBytes(1)), Entry.class);
+                            if (entry == null || entry.id() == null || entry.copy() == null
+                                    || (entry.copy().text() == null && !validBitmap(entry.copy().bitmap())))
+                                throw new IOException("Invalid clipboard entry");
+                        } catch (IOException | RuntimeException invalid) {
+                            // Preserve the original database until the user explicitly clears it.
+                            restoreFailed = true;
+                            continue;
+                        }
                         if (entries.stream().noneMatch(e -> e.key().equals(entry.key()))) entries.add(entry);
                         stored.put(entry.id(), entry.pinned());
                         trim();
@@ -98,8 +115,13 @@ public final class ClipboardProvider implements Provider {
                 if (writeSnapshot(snapshot())) Files.deleteIfExists(legacy);
                 return;
             }
-            if (stored.size() != entries.size()) writeSnapshot(snapshot());
-        } catch (Exception ex) { System.err.println("[clipboard] cannot restore encrypted history"); }
+            // Phase 8 replaced rows on pin changes. Rowid is not copy time.
+            entries.sort(Comparator.comparingLong(Entry::created).reversed());
+            if (!restoreFailed && stored.size() != entries.size()) writeSnapshot(snapshot());
+        } catch (Exception ex) {
+            restoreFailed = true;
+            System.err.println("[clipboard] cannot restore encrypted history");
+        }
     }
 
     /** Encrypt only added or changed entries. Keep a bounded set of random row identifiers. */
@@ -116,7 +138,7 @@ public final class ClipboardProvider implements Provider {
     // Called with the history lock held. The writer touches only immutable snapshots
     // and the row map. A burst retains at most one pending snapshot.
     private void save() {
-        if (!persist()) return;
+        if (!persist() || restoreFailed) return;
         pending.set(snapshot());
         if (!writing.compareAndSet(false, true)) return;
         writer = Thread.ofPlatform().daemon().name("clipboard-save").start(() -> {
@@ -144,7 +166,7 @@ public final class ClipboardProvider implements Provider {
 
     private boolean writeSnapshot(List<Entry> snapshot) {
         try (var db = connect(); var sql = db.createStatement();
-             var add = db.prepareStatement("INSERT OR REPLACE INTO clips VALUES(?,?)")) {
+             var add = db.prepareStatement("INSERT INTO clips VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload")) {
             db.setAutoCommit(false);
             sql.execute("CREATE TEMP TABLE keep(id TEXT PRIMARY KEY)");
             try (var keep = db.prepareStatement("INSERT INTO keep VALUES(?)")) {
@@ -231,10 +253,11 @@ public final class ClipboardProvider implements Provider {
             if (copy.text().isBlank() || copy.text().length() > 10000) return;
         } else if (!config.clipboardImages || !validBitmap(copy.bitmap())) return;
         if (persist() && !loaded) load();
+        if (trim()) save();
         boolean pinned = false;
         for (Entry e : entries) {
             if (Objects.equals(copy.text(), e.copy().text()) && Arrays.equals(copy.bitmap(), e.copy().bitmap())) {
-                if (e == entries.getFirst()) return;
+                if (e == entries.getFirst() && !(persist() && sessionOnly.contains(e.id()))) return;
                 pinned = e.pinned();
                 entries.remove(e);
                 sessionOnly.remove(e.id());
@@ -244,7 +267,7 @@ public final class ClipboardProvider implements Provider {
         }
         String id = UUID.randomUUID().toString();
         entries.addFirst(new Entry(id, System.currentTimeMillis(), pinned, copy));
-        if (!persist()) sessionOnly.add(id);
+        if (!persist() || restoreFailed) sessionOnly.add(id);
         trim();
         if (persist()) save();
     }
@@ -314,6 +337,7 @@ public final class ClipboardProvider implements Provider {
         for (String suffix : List.of("", "-journal", "-wal", "-shm", ".tmp")) Files.deleteIfExists(Path.of(file + suffix));
         for (String name : List.of("clipboard-history.json", "clipboard-history.dpapi"))
             for (String suffix : List.of("", ".tmp")) Files.deleteIfExists(file.resolveSibling(name + suffix));
+        restoreFailed = false;
     }
 
     public synchronized void shutdown() {

@@ -16,7 +16,8 @@ import java.util.List;
 import java.util.concurrent.*;
 
 public final class UiSmoke {
-    private static final Path out = Path.of("target", "ui-check");
+    private static final double scale = Double.parseDouble(System.getProperty("snapshot.scale", "1"));
+    private static final Path out = Path.of("target", scale == 1 ? "ui-check" : "ui-check-" + scale);
     private static Stage stage;
     private static Overlay overlay;
     private static TextField field;
@@ -46,6 +47,7 @@ public final class UiSmoke {
             root.layout();
             var params = new SnapshotParameters();
             params.setFill(javafx.scene.paint.Color.TRANSPARENT);
+            params.setTransform(javafx.scene.transform.Transform.scale(scale, scale));
             var image = root.snapshot(params, null);
             int w = (int) image.getWidth(), h = (int) image.getHeight();
             var result = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);

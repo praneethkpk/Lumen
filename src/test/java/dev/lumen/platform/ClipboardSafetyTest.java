@@ -41,9 +41,22 @@ class ClipboardSafetyTest {
     }
 
     @Test void messageWindowCanStartWithoutReadingClipboard() throws Exception {
-        try (var listener = new ClipboardMonitor(() -> false, () -> false, copy -> fail())) {
+        var event = new java.util.concurrent.CountDownLatch(1);
+        try (var listener = new ClipboardMonitor(() -> {
+            event.countDown();
+            return false; // Even a genuine update cannot access the interactive clipboard.
+        }, () -> false, copy -> fail())) {
             for (int i = 0; i < 100 && !listener.listening(); i++) Thread.sleep(20);
             assertTrue(listener.listening());
+            var field = ClipboardMonitor.class.getDeclaredField("window");
+            field.setAccessible(true);
+            var handle = (com.sun.jna.platform.win32.WinDef.HWND) field.get(listener);
+            com.sun.jna.platform.win32.User32.INSTANCE.PostMessage(handle, 0x031D, null, null);
+            assertTrue(event.await(2, java.util.concurrent.TimeUnit.SECONDS));
+            long ticket = listener.generation();
+            assertTrue(listener.current(ticket));
+            listener.skipCurrent();
+            assertFalse(listener.current(ticket));
         }
     }
 }

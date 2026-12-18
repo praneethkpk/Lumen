@@ -43,6 +43,18 @@ class ContentTest {
         }
     }
 
+    @Test void filterBeforeCutoffAndRejectStaleText() throws Exception {
+        for (int i = 0; i < 80; i++) Files.writeString(folder.resolve(i + ".txt"), "needle");
+        var filePath = Files.writeString(folder.resolve("notes.md"), "needle " + "extra ".repeat(60));
+        Crawl.run(file(), policy(), () -> true);
+        try (var source = new ContentProvider(file())) {
+            var query = SearchQuery.parse("needle ext:md");
+            assertEquals(1, source.lookup(query).size());
+            Files.writeString(filePath, "changed");
+            assertTrue(source.lookup(SearchQuery.parse("extra")).isEmpty());
+        }
+    }
+
     @Test void phraseUpdateAndDeletion() throws Exception {
         var path = Files.writeString(folder.resolve("memo.txt"), "invoice number 42");
         try (var source = new ContentProvider(file())) {

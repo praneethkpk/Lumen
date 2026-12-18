@@ -524,11 +524,18 @@ public final class SettingsWindow {
         VBox vbox = new VBox(8);
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
+        Label outcome = new Label();
+        outcome.setWrapText(true);
+        Runnable showStatus = () -> outcome.setText(clipboard != null && clipboard.restoreFailed()
+                ? "Some history could not be decrypted. New copies stay in memory until you clear history."
+                : "");
+        showStatus.run();
         CheckBox capture = new CheckBox("Record clipboard history for clip searches (may include secrets)");
         capture.setSelected(config.enableClipboardHistory);
         capture.setOnAction(e -> {
             config.enableClipboardHistory = capture.isSelected();
             if (clipboard != null) clipboard.settingsChanged();
+            showStatus.run();
         });
         CheckBox images = new CheckBox("Include bitmap images up to 8 MiB");
         images.disableProperty().bind(capture.selectedProperty().not());
@@ -536,6 +543,7 @@ public final class SettingsWindow {
         images.setOnAction(e -> {
             config.clipboardImages = images.isSelected();
             if (clipboard != null) clipboard.settingsChanged();
+            showStatus.run();
         });
 
         // Persist clipboard history
@@ -545,6 +553,7 @@ public final class SettingsWindow {
         persistClipboard.setOnAction(e -> {
             config.persistClipboardHistory = persistClipboard.isSelected();
             if (clipboard != null) clipboard.settingsChanged();
+            showStatus.run();
         });
 
         // Max clipboard history
@@ -553,10 +562,10 @@ public final class SettingsWindow {
         maxClipSpinner.valueProperty().addListener((obs, old, val) -> {
             config.maxClipboardHistory = val;
             if (clipboard != null) clipboard.settingsChanged();
+            showStatus.run();
         });
 
         Button clear = new Button("Clear Lumen clipboard history…");
-        Label outcome = new Label();
         clear.setOnAction(e -> {
             Alert prompt = new Alert(Alert.AlertType.CONFIRMATION,
                     "Delete Lumen history, including older unencrypted copies? Your Windows clipboard will stay intact.",
