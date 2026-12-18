@@ -24,5 +24,5 @@ foreach ($phase in 7,8,8,7) {
     java '-Ddistinct=true' @options SearchComparison 120000 6 | Select-String 'CPU|entries' | ForEach-Object Line
     if ($LASTEXITCODE) { throw 'Distinct query comparison failed' }
     & $runtime "-Didle=true" @options MemoryComparison
-    if ($LASTEXITCODE) { throw 'Idle comparison failed' }
+    if ($LASTEXITCODE) { throw "Idle comparison failed for $app (exit $LASTEXITCODE)" }
 }

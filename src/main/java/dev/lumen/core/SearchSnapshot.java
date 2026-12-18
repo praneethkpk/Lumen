@@ -35,7 +35,7 @@ public final class SearchSnapshot {
             for (int i = start; i < end; i++) {
                 IndexEntry entry = entries.get(i);
                 pathHashes[i] = entry.pathLower().hashCode();
-                rowFilters[i] = digits(entry.nameLower()) | digits(entry.pathLower()) | segments(entry.pathLower());
+                rowFilters[i] = digits(entry.nameLower(), true) | digits(entry.pathLower(), false) | segments(entry.pathLower());
                 if (entry.item().kind() == ItemKind.APP) {
                     applications.add(entry);
                     hasApps = true;
@@ -74,16 +74,22 @@ public final class SearchSnapshot {
         return groups.get(block / GROUP_SIZE);
     }
 
-    // Four bits per digit, set in unary. A match for "2022" needs at least three
-    // twos and a zero in one field, even for a fuzzy subsequence. Saturation and
-    // collisions only admit extra rows, which still pass through the full scorer.
-    private static long digits(String text) {
+    // Low ten bits record digit presence. The next thirty hash ordered
+    // digit pairs. Fuzzy names allow gaps, while a path match must be
+    // contiguous. Hash collisions only admit extra rows for full scoring.
+    // Each token is checked independently so token order remains unrestricted.
+    private static long digits(String text, boolean fuzzy) {
         long bits = 0;
+        int previous = 0;
         for (int i = 0; i < text.length(); i++) {
             int digit = text.charAt(i) - '0';
             if (digit >= 0 && digit <= 9) {
-                int shift = digit * 4;
-                bits |= (((bits >>> shift) << 1 | 1L) & 15L) << shift;
+                bits |= (long) previous << (10 + digit * 2);
+                int bit = 1 << digit;
+                bits |= bit;
+                previous = fuzzy ? previous | bit : bit;
+            } else if (!fuzzy) {
+                previous = 0;
             }
         }
         return bits;
@@ -110,7 +116,7 @@ public final class SearchSnapshot {
 
     public static long requiredBits(SearchQuery query) {
         long bits = 0;
-        for (String token : query.tokens()) bits |= digits(token);
+        for (String token : query.tokens()) bits |= digits(token, false);
         for (String hint : query.pathHints()) {
             if (!hint.isEmpty() && hint.indexOf('\\') < 0) bits |= segmentBit(hint.hashCode());
         }
