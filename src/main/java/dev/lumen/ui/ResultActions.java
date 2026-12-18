@@ -75,12 +75,13 @@ final class ResultActions {
                     remember.accept(item.path());
                     target.open(item);
                 }));
-                actions.add(new ActionMenu.Action("Open as administrator", "",
+                boolean storeApp = item.path().startsWith("shell:AppsFolder");
+                if (!storeApp) actions.add(new ActionMenu.Action("Open as administrator", "",
                         () -> target.openAsAdmin(item)));
-                actions.add(new ActionMenu.Action("Show in folder", "Ctrl+Enter",
+                if (!storeApp) actions.add(new ActionMenu.Action("Show in folder", "Ctrl+Enter",
                         () -> target.reveal(item)));
-                actions.add(new ActionMenu.Action("Copy path", "",
-                        () -> target.copy(item.path())));
+                actions.add(new ActionMenu.Action(storeApp ? "Copy app ID" : "Copy path", "",
+                        () -> target.copy(storeApp ? item.path().substring(item.path().indexOf('\\') + 1) : item.path())));
                 actions.add(new ActionMenu.Action("Copy name", "",
                         () -> target.copy(item.title())));
                 if (usage != null) {
@@ -95,7 +96,7 @@ final class ResultActions {
                             }));
                 }
                 if (item.kind() == ItemKind.APP) {
-                    actions.add(new ActionMenu.Action("Run with arguments", "",
+                    if (!storeApp) actions.add(new ActionMenu.Action("Run with arguments", "",
                             () -> target.openWithArgs(item)));
                     actions.add(new ActionMenu.Action("Manage installed apps", "",
                             () -> target.uninstall(item)));

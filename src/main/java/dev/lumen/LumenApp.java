@@ -71,6 +71,8 @@ public final class LumenApp extends Application {
         usage = new UsageStore(config.usagePath());
 
         List<Provider> providers = new ArrayList<>();
+        var aliases = new dev.lumen.providers.AliasProvider(Config.dataDir().resolve("aliases.json"));
+        if (!aliases.empty()) providers.add(aliases);
         providers.add(new CalculatorProvider());
         providers.add(new IndexProvider(index, usage, config));
         providers.add(new WindowProvider());
@@ -101,6 +103,7 @@ public final class LumenApp extends Application {
                 () -> indexer != null && indexer.isTruncated(),
                 config.hideOnFocusLoss);
         overlay.configure(config, this::openSettings);
+        overlay.setAliases(aliases);
         overlay.install();
         // AI answers arrive on a worker thread; refresh the open overlay when one lands.
         aiProvider.setOnAnswer(ignored -> Platform.runLater(overlay::refreshIfVisible));

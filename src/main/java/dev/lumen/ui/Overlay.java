@@ -134,6 +134,10 @@ public final class Overlay {
         this.resultActions = new ResultActions(launcher, path -> engine.rememberOpen(query(), path), usage);
     }
 
+    public void setAliases(dev.lumen.providers.AliasProvider aliases) {
+        launcher.aliases = aliases;
+    }
+
     public void configure(Config config, Runnable settingsAction) {
         this.preferences = config;
         this.settingsAction = settingsAction;
@@ -524,7 +528,7 @@ public final class Overlay {
         }
 
         IndexItem item = hit.item();
-        if (reveal && switch (item.kind()) {
+        if (reveal && !item.path().startsWith("shell:AppsFolder") && switch (item.kind()) {
             case APP, FILE, FOLDER -> true;
             default -> false;
         }) {

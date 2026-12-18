@@ -131,6 +131,10 @@ hotkey instead.
   switches to that window instead of launching a second copy.
 - **Store apps** — UWP/Store apps (Settings, Calculator, Photos, …) are enumerated and
   launched through the shell's AppsFolder.
+- **Reuse open apps** — Enter checks for an existing window by executable path for
+  desktop executables and resolved Start Menu shortcuts without arguments.
+- **Personal aliases** — define app names or commands with argument lists and working
+  folders in `%LOCALAPPDATA%\Lumen\aliases.json`. See the [Phase 4 guide](docs/PHASE4.md).
 - **Pin to top** — pin a result from the action sheet so it stays at the top of the list.
 - **Real shell icons** — Explorer's own icon for every app, file and folder, with a kind
   badge as the fallback.
@@ -336,7 +340,7 @@ criteria and effort estimates:
 - [ ] Ranking evaluation dataset instead of tuning by intuition (P1)
 - [x] Everything SDK and Windows Search integration (P1)
 - [x] jlink runtime + AppCDS: smaller install, faster cold start (P1)
-- [ ] UWP/Store apps, actions menu, launch feedback (P1)
+- [x] UWP/Store apps, actions menu, launch feedback and personal aliases (P1)
 - [ ] Settings UI with live hotkey capture (P1)
 - [ ] Complete the Lumen visual identity in JavaFX (P1)
 - [x] Opt-in clipboard history and confirmed system commands

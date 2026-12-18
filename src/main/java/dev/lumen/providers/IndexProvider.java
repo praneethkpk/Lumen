@@ -137,6 +137,20 @@ public final class IndexProvider implements Provider {
         boolean appsOnly = query.kinds().size() == 1 && query.kinds().contains(ItemKind.APP);
         String canonical = tokens.size() == 1 ? SynonymRegistry.getCanonical(tokens.getFirst()) : null;
         for (int blockIndex = 0; blockIndex < snapshot.blocks().size(); blockIndex++) {
+            if (blockIndex % SearchSnapshot.GROUP_SIZE == 0) {
+                var group = snapshot.groupAt(blockIndex);
+                if (!group.hasApps()) {
+                    int nextBoost = boosts.nextSetBit(blockIndex);
+                    boolean belowCutoff = (nextBoost < 0 || nextBoost >= group.end())
+                            && longest < group.shortest() && longest <= 64
+                            && ceiling - group.minDepth() <= threshold;
+                    if (appsOnly || belowCutoff || (group.names() & nameMask) != nameMask
+                            || ((group.names() | group.paths()) & anyMask) != anyMask) {
+                        blockIndex = group.end() - 1;
+                        continue;
+                    }
+                }
+            }
             var block = snapshot.blocks().get(blockIndex);
             boolean boosted = boosts.get(blockIndex);
             if (Thread.currentThread().isInterrupted()) return List.of();

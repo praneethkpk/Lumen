@@ -33,6 +33,7 @@ final class ResultLauncher implements ResultActions.Target {
 
     private static final Duration RELEASE_DELAY = Duration.millis(60);
 
+    dev.lumen.providers.AliasProvider aliases;
     private final Runnable hide;
     private final Runnable summon;
     private final Consumer<String> reportError;
@@ -56,7 +57,13 @@ final class ResultLauncher implements ResultActions.Target {
 
     @Override
     public void open(IndexItem item) {
-        open(item.path());
+        if (item.kind() == dev.lumen.core.ItemKind.APP && launchable(item.path())) {
+            hide.run();
+            afterRelease(() -> dev.lumen.platform.ShellApps.focusExisting(item.path())
+                    || ShellLauncher.open(item.path()), "Could not open " + item.title());
+        } else {
+            open(item.path());
+        }
     }
 
     @Override
@@ -113,6 +120,20 @@ final class ResultLauncher implements ResultActions.Target {
 
     @Override
     public void runCommand(String commandName) {
+        var alias = aliases == null ? null : aliases.command(commandName);
+        if (alias != null) {
+            if (!confirm(alias.path() + "\nArguments: " + alias.args()
+                    + "\nWorking directory: " + java.util.Objects.toString(alias.workingDirectory(), "Default"))) return;
+            runInBackground(() -> {
+                try {
+                    alias.builder().start();
+                    return true;
+                } catch (java.io.IOException e) {
+                    return false;
+                }
+            }, "Could not run " + commandName);
+            return;
+        }
         var command = CommandProvider.find(commandName);
         if (command.isEmpty()) {
             reportError.accept("Unknown command");

@@ -11,6 +11,8 @@ public final class SearchSnapshot {
     private final List<IndexEntry> entries;
     private final List<IndexEntry> apps;
     private final List<Block> blocks;
+    public static final int GROUP_SIZE = 64;
+    private final List<Block> groups;
     private final int[] pathHashes;
     private final long[] rowFilters;
     // For each ending letter, bits of preceding letters in name subsequences or path bigrams.
@@ -48,6 +50,28 @@ public final class SearchSnapshot {
         }
         apps = List.copyOf(applications);
         blocks = List.copyOf(summaries);
+        // A group can reject 16k entries with the same conservative bounds as a block.
+        var upper = new ArrayList<Block>();
+        for (int start = 0; start < blocks.size(); start += GROUP_SIZE) {
+            int end = Math.min(start + GROUP_SIZE, blocks.size());
+            long names = 0, paths = 0;
+            int shortest = Integer.MAX_VALUE, depth = 12;
+            boolean hasApps = false;
+            for (int i = start; i < end; i++) {
+                Block b = blocks.get(i);
+                names |= b.names();
+                paths |= b.paths();
+                shortest = Math.min(shortest, b.shortest());
+                depth = Math.min(depth, b.minDepth());
+                hasApps |= b.hasApps();
+            }
+            upper.add(new Block(start, end, names, paths, shortest, depth, hasApps));
+        }
+        groups = List.copyOf(upper);
+    }
+
+    public Block groupAt(int block) {
+        return groups.get(block / GROUP_SIZE);
     }
 
     // Four bits per digit, set in unary. A match for "2022" needs at least three

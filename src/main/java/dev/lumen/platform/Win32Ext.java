@@ -50,6 +50,9 @@ public final class Win32Ext {
     interface Shell32Ex extends StdCallLibrary {
         Shell32Ex INSTANCE = Native.load("shell32", Shell32Ex.class, W32APIOptions.DEFAULT_OPTIONS);
 
+        int SHParseDisplayName(WString name, Pointer context, com.sun.jna.ptr.PointerByReference pidl,
+                               int attributes, Pointer outAttributes);
+        WinDef.UINT_PTR SHGetFileInfo(Pointer pidl, int attributes, SHFILEINFO info, int size, int flags);
         WinDef.UINT_PTR SHGetFileInfo(WString path, int attributes, SHFILEINFO info,
                                       int size, int flags);
     }

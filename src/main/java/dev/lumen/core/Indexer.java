@@ -87,49 +87,9 @@ public final class Indexer {
     }
 
     private void scanUwpApps(List<IndexItem> items, Set<String> seen) {
-        // Store apps (and other apps surfaced through the shell's AppsFolder) are not on
-        // disk as .lnk files, so the Start Menu walk misses them. Ask the shell for the
-        // list instead; feature-detect by simply skipping when PowerShell is unavailable.
-        ProcessBuilder builder = new ProcessBuilder(
-                "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                "Get-StartApps | ForEach-Object { $_.Name + [char]9 + $_.AppID }");
-        builder.redirectErrorStream(true);
-        try {
-            Process process = builder.start();
-            try (java.io.BufferedReader reader = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (!hasRoom(items)) {
-                        break;
-                    }
-                    int tab = line.indexOf('\t');
-                    if (tab <= 0 || tab == line.length() - 1) {
-                        continue;
-                    }
-                    String name = line.substring(0, tab).trim();
-                    String appId = line.substring(tab + 1).trim();
-                    if (name.isBlank() || appId.isBlank()) {
-                        continue;
-                    }
-                    // Get-StartApps also lists desktop apps; those are already covered by the
-                    // Start Menu walk. UWP/Store AUMIDs always contain a '!', so use that as
-                    // the filter and avoid duplicate rows.
-                    if (!appId.contains("!")) {
-                        continue;
-                    }
-                    // Skip entries that are already covered by the Start Menu walk (they
-                    // would only duplicate a .lnk with a worse launch target).
-                    String target = "shell:AppsFolder\\" + appId;
-                    add(items, seen, IndexItem.app(name, target));
-                }
-            }
-            process.waitFor();
-        } catch (IOException | InterruptedException e) {
-            System.err.println("[index] UWP app enumeration unavailable: " + e.getMessage());
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
+        for (IndexItem item : dev.lumen.platform.ShellApps.discover()) {
+            if (!hasRoom(items)) break;
+            add(items, seen, item);
         }
     }
 

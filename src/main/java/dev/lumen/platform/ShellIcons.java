@@ -1,6 +1,7 @@
 package dev.lumen.platform;
 
 import com.sun.jna.Pointer;
+import com.sun.jna.platform.win32.Ole32;
 import com.sun.jna.WString;
 import com.sun.jna.platform.win32.GDI32;
 import com.sun.jna.platform.win32.User32;
@@ -109,7 +110,7 @@ public final class ShellIcons {
         if (source == null) {
             return;
         }
-        String key = cacheKey(source);
+        String key = source.toLowerCase(Locale.ROOT);
 
         // Two visible rows can share one icon (two Chrome windows, two .pdf files). The
         // second caller registers as a waiter instead of starting a duplicate extraction.
@@ -127,7 +128,7 @@ public final class ShellIcons {
 
         EXTRACTOR.execute(() -> {
             Image image = null;
-            Path cacheFile = cacheFile(key);
+            Path cacheFile = cacheFile(cacheKey(source));
             try {
                 if (cacheFile != null && Files.isRegularFile(cacheFile)) {
                     Image loaded = new Image(cacheFile.toUri().toString(), false);
@@ -173,7 +174,7 @@ public final class ShellIcons {
 
     private static String keyFor(IndexItem item) {
         String source = sourceFor(item);
-        return source == null ? null : cacheKey(source);
+        return source == null ? null : source.toLowerCase(Locale.ROOT);
     }
 
     /** The file whose icon represents this item. Windows results use the app executable. */
@@ -248,8 +249,24 @@ public final class ShellIcons {
     /** Visible for the icon test: runs the full Win32 extraction path synchronously. */
     static Image extract(String path) {
         Win32Ext.SHFILEINFO info = new Win32Ext.SHFILEINFO();
-        WinDef.UINT_PTR result = Win32Ext.Shell32Ex.INSTANCE.SHGetFileInfo(
-                new WString(path), 0, info, info.size(), SHGFI_ICON | SHGFI_LARGEICON);
+        WinDef.UINT_PTR result;
+        if (path.startsWith("shell:AppsFolder")) {
+            var ole = Ole32.INSTANCE;
+            int hr = ole.CoInitializeEx(null, Ole32.COINIT_APARTMENTTHREADED).intValue();
+            var pidl = new PointerByReference();
+            try {
+                var shell = Win32Ext.Shell32Ex.INSTANCE;
+                if (shell.SHParseDisplayName(new WString(path), null, pidl, 0, null) < 0) return null;
+                result = shell.SHGetFileInfo(pidl.getValue(), 0, info, info.size(),
+                        SHGFI_ICON | SHGFI_LARGEICON | 0x8); // SHGFI_PIDL
+            } finally {
+                if (pidl.getValue() != null) ole.CoTaskMemFree(pidl.getValue());
+                if (hr >= 0) ole.CoUninitialize();
+            }
+        } else {
+            result = Win32Ext.Shell32Ex.INSTANCE.SHGetFileInfo(
+                    new WString(path), 0, info, info.size(), SHGFI_ICON | SHGFI_LARGEICON);
+        }
         if (result.longValue() == 0L || info.hIcon == null) {
             return null;
         }

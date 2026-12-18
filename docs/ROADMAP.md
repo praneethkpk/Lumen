@@ -319,24 +319,17 @@ dependency, licensing) / high (elevated helper).
 
 **Why:** this is what makes it feel like a real launcher rather than a file finder.
 
-**Progress:** 4.1, 4.3, 4.4 (first slice) and 4.6 are implemented. Icons are extracted with
-`SHGetFileInfo` and rendered through a GDI DIB section on a background thread, cached in memory
-per executable or file path; a failed extraction falls back to the kind badge. Running windows
-come from `EnumWindows` (visible, titled, non-tool, non-cloaked, not our own process) and Enter
-restores and focuses the window. `Ctrl+K` (or `→` at the end of the query) opens an in-scene
-action sheet — open, open as administrator, show in folder, copy path, copy name, switch to
-window, copy title, copy result — with `↑` `↓` / `Enter` / `Esc` navigation. A missing target
-now keeps the overlay open with an inline "Not found" banner instead of closing silently.
-Remaining: 4.2 (UWP/Store apps), pin to top, run with arguments and uninstall in the action
-sheet, and the on-disk icon cache.
+**Progress:** See [Phase 4](PHASE4.md) for app discovery, icons, window matching,
+personal aliases, performance measurements and verification limits. Windows Settings
+owns uninstall selection and confirmation. Store apps only offer supported actions.
 
 **Scope**
 
 1. **Shell icons.** Extract per-item icons with `SHGetFileInfo`, draw the `HICON` into a
    32-bit DIB section and copy the pixels into a JavaFX image. Extraction runs off the
    JavaFX thread and is cached by source path, so typing never waits for it. Fall back to a
-   kind badge when extraction fails. *(Implemented; a PNG disk cache keyed by path + mtime
-   is still open.)*
+   kind badge when extraction fails. PNGs are cached on disk by path, mtime and file size
+   for filesystem sources.
 2. **UWP / Store apps.** Enumerate `shell:AppsFolder` through the Shell COM API, capture
    `AppUserModelID` + display name, and launch via
    `explorer.exe shell:AppsFolder\<AUMID>`. This adds Settings, Calculator, Photos, Store
@@ -347,9 +340,7 @@ sheet, and the on-disk icon cache.
    *(Implemented.)*
 4. **Actions menu (`Ctrl+K` or `→`).** Open, open as administrator (`runas`), open
    containing folder, copy path, copy name, pin to top, run with arguments, uninstall
-   (where a shortcut provides it). *(Implemented: open, run as administrator, show in folder,
-   copy path, copy name, switch to window, copy title, copy result. Pin to top, run with
-   arguments and uninstall remain.)*
+   through Manage installed apps in Windows Settings.
 5. **Aliases and manual entries.** `aliases.json` mapping `code` → path, `chrome` → exe,
    plus user-defined commands with arguments and working directory.
 6. **Launch feedback.** If a launch fails (missing file, blocked by policy), show an inline

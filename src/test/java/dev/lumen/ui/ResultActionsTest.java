@@ -72,6 +72,15 @@ class ResultActionsTest {
         }
     }
 
+    @Test void storeAppOffersOnlySupportedActions() {
+        Recorder r = new Recorder();
+        var item = IndexItem.app("Example", "shell:AppsFolder\\Example!App");
+        var actions = new ResultActions(r, ignored -> {}).forItem(item);
+        assertEquals(List.of("Open", "Copy app ID", "Copy name", "Manage installed apps"), labels(actions));
+        actions.get(1).handler().run();
+        assertEquals("Example!App", r.argument);
+    }
+
     private static IndexItem of(ItemKind kind) {
         return new IndexItem("Title", "subtitle", "C:\\target", kind);
     }

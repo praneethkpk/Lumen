@@ -74,7 +74,11 @@ public final class SearchEngine {
                     && route.provider() instanceof dev.lumen.providers.IndexProvider
                     && query.recentHours() == null
                     && (query.kinds().contains(ItemKind.FILE) || query.kinds().contains(ItemKind.FOLDER));
-            if (p.explicitOnly() || (route != null && p != route.provider() && !diskScope)) continue;
+            boolean aliasScope = p instanceof dev.lumen.providers.AliasProvider && route != null
+                    && (route.provider() instanceof dev.lumen.providers.CommandProvider
+                        || (route.provider() instanceof dev.lumen.providers.IndexProvider
+                            && query.kinds().equals(java.util.Set.of(ItemKind.APP))));
+            if (p.explicitOnly() || (route != null && p != route.provider() && !diskScope && !aliasScope)) continue;
             if (query.tokens().isEmpty() || length >= p.minQueryLength()) eligible.add(p);
         }
         return new Plan(query, List.copyOf(eligible));
