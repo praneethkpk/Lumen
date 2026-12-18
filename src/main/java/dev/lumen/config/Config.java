@@ -48,6 +48,13 @@ public final class Config {
     public int opacityPercent = 100;
     public int rowHeight = 56;
     public boolean reduceMotion = false;
+    public boolean contentEnabled;
+    public List<String> contentRoots = List.of();
+    public List<String> contentExclusions = List.of();
+    public String contentExtensions = "txt,md,json,java,py,js,ts,cs,cpp,html,xml,csv,pdf,doc,docx,xls,xlsx,ppt,pptx";
+    public int contentDutyPercent = 20;
+    public int contentKiBPerSecond = 2048;
+
     public boolean releaseIdleMemory = true;
     public boolean errorsOnly = false;
     public String language = "English";
@@ -216,6 +223,14 @@ public final class Config {
     }
 
     private void sanitize() {
+        if (contentRoots == null || contentExclusions == null || contentExtensions == null
+                || contentRoots.stream().anyMatch(s -> s == null || s.isBlank())
+                || contentExclusions.stream().anyMatch(java.util.Objects::isNull)) {
+            contentEnabled = false;
+            contentRoots = List.of();
+            contentExclusions = List.of();
+            contentExtensions = "txt,md,pdf,docx";
+        }
         if (theme == null || !List.of("Dark", "Light", "System", "High contrast").contains(theme)) theme = "Dark";
         if (monitorPositions == null) monitorPositions = new java.util.HashMap<>();
         if (disabledProviders == null) disabledProviders = java.util.Set.of();

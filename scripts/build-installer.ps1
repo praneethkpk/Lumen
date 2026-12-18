@@ -81,7 +81,7 @@ if ($FullRuntime) {
     if (Test-Path $runtime) { Remove-Item $runtime -Recurse -Force }
     Write-Host "Linking a runtime image (JavaFX $fxVersion) with CDS..."
     & $jlink --module-path $jmods `
-        --add-modules javafx.controls,java.desktop,java.logging,java.prefs,java.net.http,jdk.crypto.ec,jdk.unsupported `
+        --add-modules javafx.controls,java.sql,java.naming,java.management,java.security.jgss,jdk.charsets,jdk.zipfs,java.desktop,java.logging,java.prefs,java.net.http,jdk.crypto.ec,jdk.unsupported `
         --output $runtime `
         --strip-debug --no-header-files --no-man-pages --compress=zip-6 `
         --generate-cds-archive
@@ -107,6 +107,10 @@ $jpackageArgs = @(
     '--main-class', 'dev.lumen.Launcher',
     '--dest', 'dist',
     '--java-options', '-Xms16m',
+    '--java-options', '-XX:+UseSerialGC',
+    '--java-options', '-XX:ActiveProcessorCount=4',
+    '--java-options', '-XX:CICompilerCount=2',
+    '--java-options', '-XX:TieredStopAtLevel=1',
     '--java-options', '-XX:MinHeapFreeRatio=10',
     '--java-options', '-XX:MaxHeapFreeRatio=25'
 )

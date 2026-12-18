@@ -46,6 +46,8 @@ import java.util.List;
 public final class LumenApp extends Application {
 
     private Config config;
+    private final dev.lumen.content.ContentProvider content =
+            new dev.lumen.content.ContentProvider(Config.dataDir().resolve("content.db"));
     private DiskProvider disk;
     private ClipboardProvider clipboardProvider;
     private FreeLLMProvider aiProvider;
@@ -89,6 +91,8 @@ public final class LumenApp extends Application {
         providers.add(new CalculatorProvider(new dev.lumen.calc.Rates(Config.dataDir().resolve("ecb.xml"))));
         providers.add(new IndexProvider(index, usage, config));
         providers.add(new WindowProvider());
+        providers.add(content);
+        if (config.contentEnabled) content.configure(config, false);
         clipboardProvider = new ClipboardProvider(config);
         providers.add(clipboardProvider);
         providers.add(new CommandProvider(config));
@@ -277,6 +281,7 @@ public final class LumenApp extends Application {
     private void openSettings() {
         if (settingsWindow == null) {
             settingsWindow = new SettingsWindow(owner, config, index, usage, clipboardProvider);
+            settingsWindow.contentProvider(content);
             settingsWindow.onSettingsChanged(overlay::updateAppearance, overlay::toggle);
             settingsWindow.indexStatus(() -> (rebuilding ? "Rebuilding…" : indexer.isTruncated()
                     ? "Item limit reached" : "Ready") + "\nDisk search · "
@@ -335,6 +340,7 @@ public final class LumenApp extends Application {
 
     private void stopProviders() {
         stopped = true;
+        content.close();
         if (watcher != null) watcher.stop();
         if (overlay != null) overlay.shutdown();
         if (disk != null) disk.close();

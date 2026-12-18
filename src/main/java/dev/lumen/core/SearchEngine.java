@@ -105,6 +105,10 @@ public final class SearchEngine {
             }
         }
 
+        if (parts.length == 2 && parts[0].equalsIgnoreCase("content")) {
+            return new Plan(SearchQuery.parse(parts[1]), providers.stream().filter(p -> p.id().equals("content")
+                    && config.contentEnabled && !config.disabledProviders.contains(p.id())).toList());
+        }
         Route route = route(parsed);
         SearchQuery query = route == null ? parsed : route.query();
         if (route != null && query.recentHours() == null
@@ -115,6 +119,7 @@ public final class SearchEngine {
         int length = query.normalized().length();
         List<Provider> eligible = new ArrayList<>();
         for (Provider p : providers) {
+            if (p.id().equals("content") && !config.contentEnabled) continue;
             if (config.disabledProviders.contains(p.id())) continue;
             boolean diskScope = p instanceof dev.lumen.providers.DiskProvider && route != null
                     && route.provider() instanceof dev.lumen.providers.IndexProvider
@@ -165,7 +170,12 @@ public final class SearchEngine {
             if (hits == null || hits.isEmpty()) continue;
             if (query.isEmpty() && !query.hasFilters()) return hits;
             for (Hit hit : hits) {
-                best.merge(hit.id(), hit, (a, b) -> a.score() >= b.score() ? a : b);
+                best.merge(hit.id(), hit, (a, b) -> {
+                    Hit winner = a.score() >= b.score() ? a : b;
+                    Hit other = winner == a ? b : a;
+                    return winner.snippet() == null && other.snippet() != null
+                            ? new Hit(winner.item(), winner.score(), other.snippet()) : winner;
+                });
             }
         }
         if (best.isEmpty()) return List.of();

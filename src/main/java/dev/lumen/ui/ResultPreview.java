@@ -154,27 +154,35 @@ public final class ResultPreview {
 
         cancelPending();
         long request = generation;
-        contentArea.setText("Loading…");
-        pending = Thread.startVirtualThread(() -> {
-            String result;
-            try {
-                result = generatePreview(item);
-            } catch (RuntimeException ex) {
-                result = "Preview unavailable";
-            }
-            String text = result;
-            var image = thumbnail(item);
-            if (!Thread.currentThread().isInterrupted()) {
-                javafx.application.Platform.runLater(() -> {
-                    if (generation != request) return;
-                    thumbnail.setImage(image);
-                    thumbnail.setManaged(image != null);
-                    thumbnail.setVisible(image != null);
-                    contentArea.setText(text);
-                });
-            }
-        });
+        if (hit.snippet() != null) {
+            String snippet = hit.snippet();
+            contentArea.setText(snippet);
+            int start = snippet.indexOf('【');
+            int end = snippet.indexOf('】', start);
+            if (start >= 0 && end > start) contentArea.selectRange(start + 1, end);
+        } else {
+            contentArea.setText("Loading…");
+            pending = Thread.startVirtualThread(() -> {
+                String result;
+                try {
+                    result = generatePreview(item);
+                } catch (RuntimeException ex) {
+                    result = "Preview unavailable";
+                }
+                String text = result;
+                var image = thumbnail(item);
+                if (!Thread.currentThread().isInterrupted()) {
+                    javafx.application.Platform.runLater(() -> {
+                        if (generation != request) return;
+                        thumbnail.setImage(image);
+                        thumbnail.setManaged(image != null);
+                        thumbnail.setVisible(image != null);
+                        contentArea.setText(text);
+                    });
+                }
+            });
 
+        }
         if (!showing) {
             container.setManaged(true);
             container.setVisible(true);

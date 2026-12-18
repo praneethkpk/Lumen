@@ -180,6 +180,17 @@ never compete with the text match.
 A leading alias routes the query to one source and is stripped before matching. Without an
 alias every source runs and the best result wins.
 
+## Search inside documents
+
+Open **Settings → Index**, add the folders you want scanned, review extensions and exclusions,
+then choose **Apply & scan**. Content indexing starts off. Once enabled, matching documents
+join filename results in the background. Try `content "invoice number"` to search only
+document text and press **Ctrl+P** to preview a match.
+
+Lumen stores extracted text locally without encryption. **Stop** keeps the database.
+**Delete index** removes indexed content and stops scanning. Your original files stay in place.
+See [Phase 7](docs/PHASE7.md) for format limits, battery behavior and performance.
+
 ## Phase 6 shortcuts
 
 | Try | What happens |

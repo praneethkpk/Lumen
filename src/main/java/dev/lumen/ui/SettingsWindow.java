@@ -807,7 +807,83 @@ public final class SettingsWindow {
         return new TitledPane("Providers", box);
     }
 
+    private dev.lumen.content.ContentProvider content;
+    private final Label contentStatus = new Label("Off");
+
+    public void contentProvider(dev.lumen.content.ContentProvider provider) {
+        content = provider;
+        contentStatus.setText(provider.status());
+    }
+
+    private VBox contentControls() {
+        var title = new Label("Search inside documents");
+        title.getStyleClass().add("settings-title");
+        var note = new Label("Opt in by choosing folders and starting a scan. Extracted text is stored locally "
+                + "without encryption. Scanning pauses on battery. Stopping keeps the database.");
+        note.setWrapText(true);
+        var folders = new TextArea(String.join("\n", config.contentRoots));
+        folders.setPromptText("Absolute folder paths · one per line");
+        folders.setPrefRowCount(2);
+        var add = button("Add folder…", () -> {
+            var folder = new javafx.stage.DirectoryChooser().showDialog(stage);
+            if (folder != null) folders.appendText((folders.getText().isBlank() ? "" : "\n") + folder);
+        });
+        var extensions = new TextField(config.contentExtensions);
+        var exclusions = new TextArea(String.join("\n", config.contentExclusions));
+        exclusions.setPrefRowCount(2);
+        exclusions.setPromptText("Folder paths or globs, one per line · e.g. Private or *.key");
+        var duty = new Spinner<Integer>(1, 100, Math.clamp(config.contentDutyPercent, 1, 100), 5);
+        var rate = new Spinner<Integer>(64, 65536, Math.clamp(config.contentKiBPerSecond, 64, 65536), 256);
+        var error = new Label();
+        error.setWrapText(true);
+        java.util.function.Consumer<Boolean> start = reset -> {
+            if (content == null) return;
+            try {
+                List<String> roots = folders.getText().lines().map(String::strip).filter(s -> !s.isEmpty()).toList();
+                if (roots.isEmpty() || roots.stream().anyMatch(s -> !Path.of(s).isAbsolute())
+                        || extensions.getText().isBlank()) throw new IllegalArgumentException();
+                var policy = new dev.lumen.content.Policy(roots, extensions.getText(),
+                        exclusions.getText().lines().map(String::strip).filter(s -> !s.isEmpty()).toList(),
+                        duty.getValue(), rate.getValue());
+                policy.patterns();
+                config.contentRoots = roots;
+                config.contentExtensions = policy.extensions();
+                config.contentExclusions = policy.exclusions();
+                config.contentDutyPercent = policy.duty();
+                config.contentKiBPerSecond = policy.rate();
+                config.contentEnabled = true;
+                config.save();
+                content.configure(config, reset);
+                error.setText("");
+                updateStats();
+            } catch (IllegalArgumentException ex) {
+                error.setText("Check the absolute folder paths, extensions and exclusion patterns.");
+            }
+        };
+        java.util.function.Consumer<Boolean> stop = delete -> {
+            if (content == null) return;
+            if (delete) {
+                var alert = new Alert(Alert.AlertType.CONFIRMATION,
+                        "Delete all indexed text and stop scanning? Original files are kept.");
+                alert.initOwner(stage);
+                if (alert.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+            }
+            config.contentEnabled = false;
+            config.save();
+            content.configure(config, delete);
+            updateStats();
+        };
+        return new VBox(8, title, note, contentStatus, folders, add, new Label("Extensions"), extensions,
+                new Label("Never index"), exclusions, row("Worker duty cycle (%)", duty),
+                row("Input budget (KiB/s)", rate), new FlowPane(6, 6,
+                        button("Apply & scan", () -> start.accept(false)),
+                        button("Rebuild", () -> start.accept(true)),
+                        button("Stop", () -> stop.accept(false)),
+                        button("Delete index…", () -> stop.accept(true))), error);
+    }
+
     private void updateStats() {
+        if (content != null) contentStatus.setText(content.status());
         try {
             var file = config.indexPath();
             String details = Files.exists(file) ? String.format(" · %.1f MiB%nLast saved %s",
@@ -822,7 +898,7 @@ public final class SettingsWindow {
         updateStats();
         return new TitledPane("Index", new VBox(14, indexSummary,
                 button("Rebuild now", () -> { applyChanges(); rebuild.run(); indexSummary.setText("Updating index…"); }),
-                button("Open data folder", () -> ShellLauncher.open(Config.dataDir().toString()))));
+                button("Open data folder", () -> ShellLauncher.open(Config.dataDir().toString())), contentControls()));
     }
 
     private TitledPane buildAdvanced() {
