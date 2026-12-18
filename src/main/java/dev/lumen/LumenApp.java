@@ -53,7 +53,16 @@ public final class LumenApp extends Application {
     private UsageStore usage;
     private Indexer indexer;
     private IndexWatcher watcher;
-    private volatile boolean watcherStarted;
+    private Stage owner;
+    private SearchEngine engine;
+    private boolean rebuilding, rebuildQueued, stopped;
+    private boolean firstRun;
+    private record Locations(List<String> roots, List<String> exclusions, int depth) {}
+    private Locations indexed;
+
+    private Locations locations() {
+        return new Locations(config.roots, config.excludedDirs, config.maxDepth);
+    }
     private Overlay overlay;
     private SettingsWindow settingsWindow;
 
@@ -61,7 +70,11 @@ public final class LumenApp extends Application {
     public void start(Stage stage) {
         Platform.setImplicitExit(false);
 
+        owner = stage;
         config = Config.load();
+        Log.errorsOnly(config.errorsOnly);
+        indexed = locations();
+        firstRun = !Files.exists(Config.dataDir().resolve("first-run"));
         mark("config");
 
         index = new IndexStore(config.indexPath());
@@ -80,7 +93,7 @@ public final class LumenApp extends Application {
         providers.add(clipboardProvider);
         providers.add(new CommandProvider(config));
         providers.add(new TerminalProvider());
-        if (config.diskSearch) {
+        if (config.diskSearch && !firstRun) {
             disk = new DiskProvider(config, usage);
             providers.add(disk);
         }
@@ -98,7 +111,8 @@ public final class LumenApp extends Application {
         }, this::onHotkeyReady);
         mark("hotkey");
 
-        overlay = new Overlay(stage, new SearchEngine(providers, config, usage), usage, index::size,
+        engine = new SearchEngine(providers, config, usage);
+        overlay = new Overlay(stage, engine, usage, index::size,
                 () -> indexer != null && indexer.isRebuilding(),
                 () -> indexer != null && indexer.isTruncated(),
                 config.hideOnFocusLoss);
@@ -118,42 +132,21 @@ public final class LumenApp extends Application {
             }
         });
 
-        indexer = new Indexer(config, index, usage, () -> {
-            Platform.runLater(overlay::refreshIfVisible);
-            if (!watcherStarted) {
-                watcherStarted = true;
-                watcher = new IndexWatcher(config, index,
-                        () -> Platform.runLater(overlay::refreshIfVisible),
-                        () -> Thread.ofVirtual().name("reindex").start(indexer::rebuild));
-                watcher.start();
-            }
-        });
-        Thread.ofVirtual().name("indexer").start(indexer::rebuild);
-
-        // Show once on a fresh install so the app is discoverable, then stay out of the way.
-        Path firstRunMarker = Config.dataDir().resolve("first-run");
-        boolean firstRun = !Files.exists(firstRunMarker);
-        if (config.showOnStartup || firstRun) {
-            Platform.runLater(overlay::show);
-        }
+        indexer = new Indexer(config, index, usage, null);
+        overlay.onRebuild(this::rebuild);
         if (firstRun) {
-            try {
-                Files.writeString(firstRunMarker, java.time.Instant.now().toString());
-            } catch (IOException ignored) {
-                // cosmetic only
-            }
+            Platform.runLater(this::openSettings);
+        } else {
+            rebuild();
+            if (config.showOnStartup) Platform.runLater(overlay::show);
         }
-
-        // Create settings window (needs overlay for hotkey callback)
-        settingsWindow = new SettingsWindow(stage, config, index, usage, clipboardProvider);
-        settingsWindow.onSettingsChanged(overlay::updateAppearance, overlay::toggle);
 
         // AWT (SystemTray) pulls in its own toolkit; keep it off the critical path.
         // Restart needs the packaged app image; in a development run the item stays disabled.
         boolean packaged = System.getProperty("jpackage.app-path") != null;
         TrayManager.install(
                 () -> Platform.runLater(overlay::show),
-                () -> Thread.ofVirtual().name("reindex").start(indexer::rebuild),
+                () -> Platform.runLater(this::rebuild),
                 packaged ? this::restart : null,
                 () -> Platform.runLater(this::openSettings),
                 () -> ShellLauncher.open(Config.dataDir().resolve("lumen.log").toString()),
@@ -225,8 +218,74 @@ public final class LumenApp extends Application {
         System.out.println("[startup] " + step + " +" + ms + " ms");
     }
 
+    // Serialize scans and coalesce changes made while a rebuild is already underway.
+    private void rebuild() {
+        if (stopped || firstRun) return;
+        if (rebuilding) {
+            rebuildQueued = true;
+            return;
+        }
+        if (watcher != null) watcher.stop();
+        rebuilding = true;
+        indexed = locations();
+        Thread.ofVirtual().name("reindex").start(() -> {
+            try {
+                indexer.rebuild();
+            } finally {
+                Platform.runLater(() -> {
+                    rebuilding = false;
+                    if (stopped) return;
+                    if (rebuildQueued || !indexed.equals(locations())) {
+                        rebuildQueued = false;
+                        rebuild();
+                        return;
+                    }
+                    watcher = new IndexWatcher(config, index,
+                            () -> Platform.runLater(overlay::refreshIfVisible),
+                            () -> Platform.runLater(this::rebuild));
+                    watcher.start();
+                    overlay.refreshIfVisible();
+                });
+            }
+        });
+    }
+
+    private void applySettings() {
+        boolean setup = firstRun;
+        if (firstRun) {
+            firstRun = false;
+            try {
+                Files.writeString(Config.dataDir().resolve("first-run"), java.time.Instant.now().toString());
+            } catch (IOException ignored) {}
+        }
+        Log.errorsOnly(config.errorsOnly);
+        if (config.diskSearch != (disk != null)) {
+            if (disk != null) disk.close();
+            disk = config.diskSearch ? new DiskProvider(config, usage) : null;
+            engine.replaceDisk(disk);
+        }
+        var aliases = new dev.lumen.providers.AliasProvider(Config.dataDir().resolve("aliases.json"));
+        engine.replaceAliases(aliases);
+        overlay.setAliases(aliases);
+        if (setup || !indexed.equals(locations())) rebuild();
+        overlay.refreshIfVisible();
+        if (setup) Platform.runLater(overlay::show);
+    }
+
     private void openSettings() {
-        if (settingsWindow != null) settingsWindow.show();
+        if (settingsWindow == null) {
+            settingsWindow = new SettingsWindow(owner, config, index, usage, clipboardProvider);
+            settingsWindow.onSettingsChanged(overlay::updateAppearance, overlay::toggle);
+            settingsWindow.indexStatus(() -> (rebuilding ? "Rebuilding…" : indexer.isTruncated()
+                    ? "Item limit reached" : "Ready") + "\nDisk search · "
+                    + (disk == null ? "Disabled" : disk.status()));
+            settingsWindow.callbacks(this::rebuild, () -> {
+                settingsWindow = null;
+                applySettings();
+            });
+            if (firstRun) settingsWindow.welcome();
+        }
+        settingsWindow.show();
     }
 
     private void quit() {
@@ -272,6 +331,8 @@ public final class LumenApp extends Application {
     }
 
     private void stopProviders() {
+        stopped = true;
+        if (watcher != null) watcher.stop();
         if (overlay != null) overlay.shutdown();
         if (disk != null) disk.close();
         if (clipboardProvider != null) clipboardProvider.shutdown();

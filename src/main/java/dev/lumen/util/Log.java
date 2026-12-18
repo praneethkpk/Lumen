@@ -30,6 +30,12 @@ public final class Log {
 
     private static final long MAX_BYTES = 2L * 1024 * 1024;
     private static boolean installed;
+    private static PrintStream normal;
+    private static final PrintStream quiet = new PrintStream(OutputStream.nullOutputStream());
+
+    public static void errorsOnly(boolean enabled) {
+        if (normal != null) System.setOut(enabled ? quiet : normal);
+    }
     private static volatile Consumer<Throwable> crashListener = error -> {
     };
 
@@ -50,6 +56,7 @@ public final class Log {
             OutputStream target = new BufferedOutputStream(Files.newOutputStream(
                     file, StandardOpenOption.CREATE, StandardOpenOption.APPEND), 8192);
             PrintStream tee = new PrintStream(new Tee(System.out, target), true, StandardCharsets.UTF_8);
+            normal = tee;
             System.setOut(tee);
             System.setErr(tee);
 

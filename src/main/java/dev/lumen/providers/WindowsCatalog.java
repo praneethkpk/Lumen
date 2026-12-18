@@ -58,14 +58,21 @@ final class WindowsCatalog implements Provider, AutoCloseable {
     boolean open() {
         if (closed) return false;
         try {
+            Path location = Path.of(WindowsCatalog.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            Path worker = java.nio.file.Files.isDirectory(location)
+                    ? location.resolveSibling("lib").resolve("CatalogWorker.exe")
+                    : location.resolveSibling("CatalogWorker.exe");
             Path exe = Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-            process = new ProcessBuilder(exe.toString(), "-NoLogo", "-NoProfile", "-NonInteractive",
-                    "-Command", CLIENT).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            ProcessBuilder builder = java.nio.file.Files.isRegularFile(worker)
+                    ? new ProcessBuilder(worker.toString())
+                    : new ProcessBuilder(exe.toString(), "-NoLogo", "-NoProfile", "-NonInteractive",
+                    "-Command", CLIENT);
+            process = builder.redirectError(ProcessBuilder.Redirect.DISCARD).start();
             if (closed) { close(); return false; }
             input = process.inputReader(StandardCharsets.US_ASCII);
             output = process.outputWriter(StandardCharsets.US_ASCII);
             if ("ready".equals(input.readLine())) return true;
-        } catch (IOException | RuntimeException ignored) {
+        } catch (java.net.URISyntaxException | IOException | RuntimeException ignored) {
             // Unsupported or disabled Windows Search.
         }
         close();
@@ -108,6 +115,8 @@ final class WindowsCatalog implements Provider, AutoCloseable {
         close();
         return List.of();
     }
+
+    boolean running() { return !closed && process != null && process.isAlive(); }
 
     public void close() {
         closed = true;

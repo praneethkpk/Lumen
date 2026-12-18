@@ -34,8 +34,10 @@ public final class IndexWatcher {
     private final Runnable rebuildFallback;
     private final Set<String> excluded = new HashSet<>();
 
+    private record Change(Path directory, WatchEvent<?> event) {}
+
     private volatile boolean running = true;
-    private WatchService watchService;
+    private volatile WatchService watchService;
     private final ConcurrentHashMap<WatchKey, Path> rootsByKey = new ConcurrentHashMap<>();
 
     public IndexWatcher(Config config, IndexStore store, Runnable onFinished) {
@@ -51,6 +53,8 @@ public final class IndexWatcher {
             excluded.add(name.toLowerCase(Locale.ROOT));
         }
     }
+
+    boolean watching(Path dir) { return rootsByKey.containsValue(dir); }
 
     public void start() {
         Thread.ofVirtual().name("index-watcher").start(this::run);
@@ -69,6 +73,7 @@ public final class IndexWatcher {
     private void run() {
         try {
             watchService = FileSystems.getDefault().newWatchService();
+            if (!running) { watchService.close(); return; }
             for (Path dir : watchedRoots()) {
                 registerTree(dir, config.maxDepth);
             }
@@ -86,7 +91,8 @@ public final class IndexWatcher {
                     continue;
                 }
 
-                List<WatchEvent<?>> batch = new ArrayList<>(key.pollEvents());
+                List<Change> batch = new ArrayList<>();
+                for (var event : key.pollEvents()) batch.add(new Change(dir, event));
                 long deadline = System.currentTimeMillis() + 500;
                 while (System.currentTimeMillis() < deadline) {
                     WatchKey next = watchService.poll(50, TimeUnit.MILLISECONDS);
@@ -95,7 +101,7 @@ public final class IndexWatcher {
                     }
                     Path nextDir = rootsByKey.get(next);
                     if (nextDir != null) {
-                        batch.addAll(next.pollEvents());
+                        for (var event : next.pollEvents()) batch.add(new Change(nextDir, event));
                     }
                     next.reset();
                 }
@@ -104,12 +110,13 @@ public final class IndexWatcher {
                 List<Path> created = new ArrayList<>();
                 List<Path> modified = new ArrayList<>();
                 List<Path> deleted = new ArrayList<>();
-                for (WatchEvent<?> event : batch) {
+                for (Change change : batch) {
+                    var event = change.event();
                     if (event.kind() == StandardWatchEventKinds.OVERFLOW) {
                         overflow = true;
                         break;
                     }
-                    Path changed = dir.resolve((Path) event.context());
+                    Path changed = change.directory().resolve((Path) event.context());
                     if (event.kind() == StandardWatchEventKinds.ENTRY_CREATE) {
                         created.add(changed);
                     } else if (event.kind() == StandardWatchEventKinds.ENTRY_MODIFY) {
@@ -119,7 +126,9 @@ public final class IndexWatcher {
                     }
                 }
 
+                if (!running) return;
                 if (overflow) {
+                    key.reset();
                     // Fall back to a full rebuild when the OS drops events.
                     if (rebuildFallback != null) {
                         rebuildFallback.run();
@@ -129,17 +138,17 @@ public final class IndexWatcher {
                     continue;
                 }
 
+                // Deleted directories no longer exist, so isDirectory cannot distinguish them.
                 for (Path path : deleted) {
-                    if (Files.isDirectory(path)) {
-                        store.removeUnder(path.toString());
-                    } else {
-                        store.removePath(path.toString());
-                    }
+                    if (!running) return;
+                    store.removeUnder(path.toString());
                 }
                 for (Path path : created) {
+                    if (!running) return;
                     handlePath(path, true);
                 }
                 for (Path path : modified) {
+                    if (!running) return;
                     handlePath(path, false);
                 }
 
@@ -149,6 +158,8 @@ public final class IndexWatcher {
                 }
                 key.reset();
             }
+        } catch (java.nio.file.ClosedWatchServiceException closed) {
+            // Changing roots or quitting closes the service while take/poll is blocked.
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (IOException e) {

@@ -198,3 +198,16 @@
 .settings-window .check-box { -fx-padding: 5 0; }
 .field-label, .cmd-name { -fx-font-family: "Segoe UI Semibold"; }
 .cmd-value { -fx-text-fill: -muted; }
+
+.root:contrast {
+    -panel: black; -surface: #101010; -line: white; -ink: white; -muted: white;
+    -soft: white; -accent: #ffe84d; -on-accent: black; -hover: #262626; -selected: #003b83;
+}
+.settings-window .button:focused, .settings-window .toggle-button:focused,
+.settings-window .text-field:focused, .settings-window .check-box:focused,
+.settings-window .combo-box:focused {
+    -fx-effect: dropshadow(gaussian, -accent, 4, 0.65, 0, 0);
+}
+
+.settings-window .text-input { -fx-prompt-text-fill: -muted; }
+.settings-window .text-input:disabled { -fx-opacity: 0.65; }

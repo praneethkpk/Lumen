@@ -55,7 +55,20 @@ import java.util.function.IntSupplier;
 public final class Overlay {
 
     private static final double WIDTH = 760;
-    private static final double ROW_HEIGHT = 56;
+    private boolean composing, imePending;
+    private Runnable rebuild = () -> {};
+    private double dragX, dragY;
+    private boolean moved;
+
+    public void onRebuild(Runnable action) { rebuild = action; }
+
+    private String monitor() { return bounds.getMinX() + "," + bounds.getMinY(); }
+
+    private double[] placement() {
+        double[] p = preferences.monitorPositions.get(monitor());
+        return p != null && p.length == 3 ? p : null;
+    }
+
     private static final int MAX_VISIBLE_ROWS = 8;
 
     /**
@@ -87,6 +100,8 @@ public final class Overlay {
     private final ListView<Hit> list = new ListView<>();
     private final ToggleGroup categories = new ToggleGroup();
     private final HBox filters = new HBox(3);
+    private final Label emptyTitle = new Label("No results");
+    private final Label emptyHint = new Label("Try a different word or choose All.");
     private final Label resultCount = new Label();
     private final Label enterAction = new Label("Open");
     private final Button actionButton = new Button("Actions");
@@ -112,7 +127,6 @@ public final class Overlay {
     private final ResultActions resultActions;
     private final Timeline foregroundPoll =
             new Timeline(new KeyFrame(Duration.millis(POLL_MS), e -> checkForeground()));
-    private final boolean hideOnFocusLoss;
     private int awayTicks;
 
     public Overlay(Stage stage, SearchEngine engine, UsageStore usage, IntSupplier indexSize,
@@ -128,7 +142,7 @@ public final class Overlay {
         this.indexSize = indexSize;
         this.rebuilding = rebuilding;
         this.truncated = truncated;
-        this.hideOnFocusLoss = hideOnFocusLoss;
+        preferences.hideOnFocusLoss = hideOnFocusLoss;
         this.launcher = new ResultLauncher(this::dismissForAction, this::show, this::showError,
                 Overlay::copyToClipboard);
         this.resultActions = new ResultActions(launcher, path -> engine.rememberOpen(query(), path), usage);
@@ -146,6 +160,14 @@ public final class Overlay {
 
     public void updateAppearance() {
         Theme.apply(root, preferences.theme);
+        field.setPromptText("Español".equals(preferences.language)
+                ? "Buscar aplicaciones, archivos y comandos" : "Search apps, files and commands");
+        var names = "Español".equals(preferences.language)
+                ? List.of("Todo", "Apps", "Archivos", "Carpetas", "Ventanas", "Comandos") : LABELS;
+        for (int i = 0; i < names.size(); i++)
+            ((ToggleButton) categories.getToggles().get(i)).setText(names.get(i));
+        stage.setOpacity(preferences.opacityPercent / 100.0);
+        list.setFixedCellSize(preferences.rowHeight);
         updateVisibility();
         resize();
     }
@@ -203,6 +225,7 @@ public final class Overlay {
         scene.setFill(Color.TRANSPARENT);
 
         scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (composing) return;
             // The action sheet owns the keyboard while it is open: Esc backs out of the
             // sheet, not out of the launcher.
             if (actionMenu != null) {
@@ -244,7 +267,7 @@ public final class Overlay {
             foregroundPoll.stop();
             return;
         }
-        if (!hideOnFocusLoss) {
+        if (!preferences.hideOnFocusLoss) {
             awayTicks = 0;
             return;
         }
@@ -291,13 +314,29 @@ public final class Overlay {
             field.requestFocus();
             event.consume();
         });
+        field.addEventFilter(javafx.scene.input.InputMethodEvent.INPUT_METHOD_TEXT_CHANGED, event -> {
+            coordinator.cancel();
+            pendingSearch = false;
+            pendingReveal = null;
+            composing = true;
+            if (event.getComposed().isEmpty()) {
+                // Let TextField commit the text before submitting a single query.
+                Platform.runLater(() -> {
+                    if (composing && !imePending) {
+                        composing = false;
+                        refresh(true);
+                    }
+                });
+            }
+            imePending = !event.getComposed().isEmpty();
+        });
         field.textProperty().addListener((obs, old, value) -> {
             boolean hasText = value != null && !value.isEmpty();
             clear.setVisible(hasText);
             clear.setManaged(hasText);
             closeActions();
             clearError();
-            refresh(true);
+            if (!composing) refresh(true);
         });
         Button settings = new Button("\uE713");
         settings.getStyleClass().add("settings-button");
@@ -309,6 +348,28 @@ public final class Overlay {
         lens.setContent("M 15 15 L 21 21 M 17.5 10 A 7.5 7.5 0 1 1 2.5 10 A 7.5 7.5 0 1 1 17.5 10");
         lens.getStyleClass().add("lens");
         HBox searchPill = new HBox(13, lens, field, clear, settings);
+        searchPill.setOnMousePressed(e -> {
+            if (e.isPrimaryButtonDown() && (e.getTarget() == searchPill || e.getTarget() == lens)) {
+                dragX = e.getScreenX() - stage.getX();
+                dragY = e.getScreenY() - stage.getY();
+                moved = true;
+            }
+        });
+        searchPill.setOnMouseDragged(e -> {
+            if (!moved) return;
+            stage.setX(e.getScreenX() - dragX);
+            stage.setY(e.getScreenY() - dragY);
+        });
+        searchPill.setOnMouseReleased(e -> {
+            if (!moved) return;
+            moved = false;
+            bounds = activeScreen().getVisualBounds();
+            double x = stage.getX() - bounds.getMinX(), y = stage.getY() - bounds.getMinY();
+            if (y < 32) { x = (bounds.getWidth() - stage.getWidth()) / 2; y = 0; }
+            preferences.monitorPositions.put(monitor(), new double[]{x, y, stage.getWidth() - 52});
+            resize();
+            preferences.save();
+        });
         searchPill.setAlignment(Pos.CENTER_LEFT);
         searchPill.getStyleClass().add("search-pill");
         searchPill.setOnMouseClicked(e -> field.requestFocus());
@@ -340,10 +401,11 @@ public final class Overlay {
         });
 
         list.getStyleClass().add("result-list");
+        list.setAccessibleText("Search results");
         list.setFocusTraversable(false);
-        list.setFixedCellSize(ROW_HEIGHT);
+        list.setFixedCellSize(preferences.rowHeight);
         list.setCellFactory(view -> new ResultCell(field::getText, usage));
-        list.setPrefHeight(ROW_HEIGHT);
+        list.setPrefHeight(preferences.rowHeight);
         list.setMinHeight(0);
         list.setPlaceholder(emptyState());
 
@@ -377,6 +439,11 @@ public final class Overlay {
         list.setMinWidth(0);
         list.setMaxWidth(Double.MAX_VALUE);
         list.getSelectionModel().selectedItemProperty().addListener((obs, previous, selected) -> {
+            if (javafx.application.Platform.isAccessibilityActive()) {
+                field.setAccessibleHelp(selected == null ? "No selection"
+                        : selected.item().title() + ", " + selected.item().kind() + ", " + selected.item().subtitle());
+                field.notifyAccessibleAttributeChanged(javafx.scene.AccessibleAttribute.HELP);
+            }
             if (preview.isShowing() && selected != null) preview.showPreview(selected);
             enterAction.setText(selected == null ? "Open" : ResultCell.actionLabel(selected.item()));
             actionButton.setDisable(selected == null);
@@ -389,6 +456,12 @@ public final class Overlay {
         container.setAlignment(Pos.TOP_CENTER);
         StackPane.setMargin(shell, new Insets(26));
 
+        field.addEventFilter(KeyEvent.KEY_TYPED, e -> {
+            if (!composing && field.getText().isEmpty() && "?".equals(e.getCharacter())) {
+                e.consume();
+                settings();
+            }
+        });
         field.addEventFilter(KeyEvent.KEY_PRESSED, this::onKeyPressed);
 
         return container;
@@ -431,18 +504,28 @@ public final class Overlay {
         field.requestFocus();
     }
 
-    private static VBox emptyState() {
-        Label title = new Label("No results");
-        title.getStyleClass().add("empty");
-        Label hint = new Label("Try an app name, a file, or “cmd settings”.");
-        hint.getStyleClass().add("empty-hint");
-        VBox box = new VBox(2, title, hint);
+    private VBox emptyState() {
+        emptyTitle.getStyleClass().add("empty");
+        emptyHint.getStyleClass().add("empty-hint");
+        VBox box = new VBox(2, emptyTitle, emptyHint);
         box.setAlignment(Pos.CENTER);
         box.setPadding(new Insets(18, 0, 10, 0));
         return box;
     }
 
     private void onKeyPressed(KeyEvent event) {
+        if (composing) return;
+        if (event.getCode() == KeyCode.F5) {
+            rebuild.run();
+            footerRight.setText("Updating index…");
+            event.consume();
+            return;
+        }
+        if (event.isControlDown() && event.getCode() == KeyCode.P) {
+            togglePreview();
+            event.consume();
+            return;
+        }
         if (event.isControlDown() && event.getCode() == KeyCode.COMMA) {
             event.consume();
             settings();
@@ -513,7 +596,7 @@ public final class Overlay {
         int next = Math.floorMod(current + delta, size);
         manualSelection = true;
         list.getSelectionModel().select(next);
-        if (list.getItems().size() * ROW_HEIGHT > list.getHeight()) list.scrollTo(next);
+        if (list.getItems().size() * preferences.rowHeight > list.getHeight()) list.scrollTo(next);
     }
 
     private void activate(boolean reveal) {
@@ -612,6 +695,7 @@ public final class Overlay {
     }
 
     private void refresh(boolean resetSelection) {
+        if (composing) return;
         updateVisibility();
         pendingSearch = true;
         pendingReveal = null;
@@ -620,6 +704,9 @@ public final class Overlay {
             // A fast Enter must never launch the preceding query's result.
             list.getItems().clear();
 
+            emptyTitle.setText("Searching…");
+            emptyHint.setText("");
+            resultCount.setText("");
             footerRight.setText("Searching…");
         }
         coordinator.submit(query(), update -> {
@@ -646,6 +733,11 @@ public final class Overlay {
             }
         }
 
+        if (hits.isEmpty()) {
+            emptyTitle.setText(field.getText().isBlank() ? "Start typing to search" : "No results");
+            emptyHint.setText(scope() == 0 ? "Press ? in an empty search bar for shortcuts."
+                    : "Press Ctrl 1 to search all categories.");
+        }
         resultCount.setText(hits.size() + (hits.size() == 1 ? " result" : " results"));
         if (!list.getItems().equals(hits)) list.getItems().setAll(hits);
         if (!hits.isEmpty()) {
@@ -680,21 +772,29 @@ public final class Overlay {
     /** Re-centers and re-sizes after a monitor is added, removed or its DPI changes. */
     public void onDisplayChange() {
         if (stage.isShowing()) {
+            bounds = activeScreen().getVisualBounds();
             resize();
         }
     }
 
     private void resize() {
-        double width = Math.min(WIDTH, bounds.getWidth() - 60);
+        double[] p = placement();
+        double width = Math.min(p == null ? preferences.overlayWidth : Math.clamp(p[2], 640, 1100),
+                bounds.getWidth() - 60);
         shell.setPrefWidth(width);
         int rows = Math.min(list.getItems().size(), MAX_VISIBLE_ROWS);
-        double height = rows == 0 ? 100 : rows * ROW_HEIGHT;
-        list.setPrefHeight(Math.min(height, Math.max(ROW_HEIGHT, bounds.getHeight() - 240)));
+        double height = rows == 0 ? 100 : rows * preferences.rowHeight;
+        list.setPrefHeight(Math.min(height, Math.max(preferences.rowHeight, bounds.getHeight() - 240)));
         if (!stage.isShowing()) return;
         stage.setWidth(width + 52);
         stage.setHeight(Math.min(bounds.getHeight(), Math.ceil(root.prefHeight(width + 52))));
-        centerHorizontally(bounds);
-        positionVertically(bounds);
+        if (p == null) {
+            centerHorizontally(bounds);
+            positionVertically(bounds);
+        } else {
+            stage.setX(bounds.getMinX() + Math.max(0, Math.min(p[0], bounds.getWidth() - stage.getWidth())));
+            stage.setY(bounds.getMinY() + Math.max(0, Math.min(p[1], bounds.getHeight() - stage.getHeight())));
+        }
     }
 
     public void show() {
@@ -717,6 +817,12 @@ public final class Overlay {
         updateAppearance();
 
         stage.show();
+        if (!preferences.reduceMotion) {
+            var fade = new javafx.animation.FadeTransition(Duration.millis(85), shell);
+            fade.setFromValue(0.85);
+            fade.setToValue(1);
+            fade.play();
+        }
         stage.toFront();
         stage.requestFocus();
         // The stage now has a real width, so this sizes the overlay to its content; before
@@ -732,7 +838,7 @@ public final class Overlay {
     }
 
     private void startForegroundPoll() {
-        if (hideOnFocusLoss) {
+        if (preferences.hideOnFocusLoss) {
             foregroundPoll.playFromStart();
         }
     }
@@ -743,6 +849,7 @@ public final class Overlay {
     }
 
     public void hide() {
+        composing = imePending = false;
         coordinator.cancel();
         pendingSearch = false;
         pendingReveal = null;
@@ -822,7 +929,7 @@ public final class Overlay {
     }
 
     private void positionVertically(Rectangle2D bounds) {
-        double preferred = bounds.getMinY() + bounds.getHeight() * 0.18;
+        double preferred = bounds.getMinY() + bounds.getHeight() * preferences.verticalPercent / 100.0;
         // Keep the whole panel on screen when a long result list makes it tall.
         double highest = bounds.getMaxY() - stage.getHeight();
         stage.setY(Math.max(bounds.getMinY(), Math.min(preferred, highest)));

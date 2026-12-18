@@ -20,6 +20,10 @@ import javafx.stage.Modality;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import java.nio.file.*;
+import java.util.List;
+import dev.lumen.platform.ShellLauncher;
+import javafx.stage.FileChooser;
 
 /**
  * Settings window for Lumen — live hotkey capture, folder roots, clipboard, commands, and all configuration.
@@ -45,6 +49,21 @@ public final class SettingsWindow {
     private Runnable appearanceChanged = () -> {};
     private TextArea rootsField;
     private TextField exclField;
+    private Runnable rebuild = () -> {};
+    private Runnable closed = () -> {};
+    private Label indexSummary;
+    private java.util.function.Supplier<String> indexStatus = () -> "";
+    public void indexStatus(java.util.function.Supplier<String> status) {
+        indexStatus = status;
+        updateStats();
+    }
+    private final javafx.animation.Timeline statsTimer = new javafx.animation.Timeline(
+            new javafx.animation.KeyFrame(javafx.util.Duration.seconds(2), e -> updateStats()));
+
+    public void callbacks(Runnable rebuild, Runnable closed) {
+        this.rebuild = rebuild;
+        this.closed = closed;
+    }
 
     public void onSettingsChanged(Runnable appearanceChanged, Runnable toggle) {
         this.appearanceChanged = appearanceChanged;
@@ -76,6 +95,74 @@ public final class SettingsWindow {
         buildScene();
     }
 
+    public void welcome() {
+        BorderPane root = new BorderPane();
+        root.getStyleClass().add("settings-window");
+        root.setPadding(new Insets(32));
+        Theme.apply(root, config.theme);
+        Label heading = new Label();
+        heading.getStyleClass().add("settings-title");
+        Label step = new Label();
+        step.getStyleClass().add("field-hint");
+        VBox intro = new VBox(6, step, heading);
+        root.setTop(intro);
+        ScrollPane content = new ScrollPane();
+        content.setFitToWidth(true);
+        content.getStyleClass().add("settings-scroll");
+        BorderPane.setMargin(content, new Insets(16, 0, 16, 0));
+        root.setCenter(content);
+        var general = buildGeneralSection(false);
+        var keyboard = general.getContent();
+        general.setContent(null);
+        rootsField = new TextArea(String.join("\n", config.roots));
+        rootsField.setPrefRowCount(5);
+        rootsField.setAccessibleText("Folders to search");
+        var appsOnly = new CheckBox("Apps only · skip personal folders and disk search");
+        rootsField.disableProperty().bind(appsOnly.selectedProperty());
+        var add = folderButton();
+        add.disableProperty().bind(appsOnly.selectedProperty());
+        var beyond = check("Include Everything or Windows Search for indexed names and content",
+                config.diskSearch, v -> config.diskSearch = v);
+        beyond.disableProperty().bind(appsOnly.selectedProperty());
+        VBox locations = new VBox(12, appsOnly, rootsField, add, beyond);
+        VBox finish = new VBox(18, new Label("Type a name to search. Use ↑ and ↓ to select, then Enter to open."),
+                new Label("Ctrl P previews a result. Ctrl K shows actions. Press ? for all shortcuts."),
+                new Label("Change these choices at any time with Ctrl + comma."));
+        var pages = List.of(keyboard, locations, finish);
+        var headings = List.of("Choose your shortcut", "Choose where to search", "Ready to search");
+        Button next = new Button("Next");
+        next.setDefaultButton(true);
+        Button back = new Button("Back");
+        HBox buttons = new HBox(10, back, next);
+        buttons.setAlignment(Pos.CENTER_RIGHT);
+        root.setBottom(buttons);
+        int[] current = {0};
+        Runnable display = () -> {
+            int page = current[0];
+            step.setText("Lumen   /   " + (page + 1) + " of 3");
+            heading.setText(headings.get(page));
+            content.setContent(pages.get(page));
+            content.setVvalue(0);
+            back.setDisable(page == 0);
+            next.setText(page == 2 ? "Start searching" : "Next");
+        };
+        back.setOnAction(e -> { current[0]--; display.run(); });
+        next.setOnAction(e -> {
+            if (current[0] == 0 && HotkeySpec.isValid(hotkeyField.getText())
+                    && !hotkeyField.getText().equals(config.hotkey)) applyHotkeyNow(hotkeyField.getText());
+            if (current[0] == 2) stage.close();
+            else { current[0]++; display.run(); }
+        });
+        stage.setOnHiding(e -> {
+            if (appsOnly.isSelected()) {
+                rootsField.clear();
+                config.diskSearch = false;
+            }
+        });
+        stage.getScene().setRoot(root);
+        display.run();
+    }
+
     private void buildScene() {
         BorderPane root = new BorderPane();
         root.getStyleClass().add("settings-window");
@@ -99,8 +186,8 @@ public final class SettingsWindow {
         scroll.setMinHeight(0);
         VBox.setVgrow(scroll, Priority.ALWAYS);
         ToggleGroup group = new ToggleGroup();
-        for (TitledPane page : java.util.List.of(buildGeneralSection(), buildAppearanceSection(),
-                buildSearchSection(), buildClipboardSection(), buildCommandsSection(), buildTerminalSection())) {
+        for (TitledPane page : java.util.List.of(buildGeneralSection(true), buildAppearanceSection(),
+                buildSearchSection(), buildClipboardSection(), buildCommandsSection(), buildProviders(), buildIndex(), buildAdvanced())) {
             ToggleButton button = new ToggleButton(page.getText());
             button.setToggleGroup(group);
             button.setMaxWidth(Double.MAX_VALUE);
@@ -130,7 +217,11 @@ public final class SettingsWindow {
         page.setMinWidth(0);
         page.setPadding(new Insets(28));
         root.setCenter(page);
-        stage.setOnHidden(e -> applyChanges());
+        stage.setOnHidden(e -> {
+            statsTimer.stop();
+            applyChanges();
+            closed.run();
+        });
         Scene scene = new Scene(root, SCENE_WIDTH, SCENE_HEIGHT);
         java.net.URL css = getClass().getResource("/styles.css");
         if (css != null) {
@@ -153,6 +244,8 @@ public final class SettingsWindow {
         }
 
         // Check if this is a hotkey-like combination (modifier + key)
+        if (e.getCode().isModifierKey()) { e.consume(); return; }
+        if (e.getCode() == KeyCode.TAB) { capturingHotkey = false; return; }
         boolean isModifierPressed = e.isAltDown() || e.isControlDown() || e.isMetaDown() || e.isShiftDown();
         boolean isKeyCode = e.getCode() != KeyCode.UNDEFINED;
 
@@ -237,7 +330,7 @@ public final class SettingsWindow {
         return sb.toString();
     }
 
-    private TitledPane buildGeneralSection() {
+    private TitledPane buildGeneralSection(boolean showGuide) {
         VBox vbox = new VBox(12);
         vbox.setPadding(new Insets(10, 0, 0, 0));
 
@@ -245,6 +338,21 @@ public final class SettingsWindow {
         Label hotkeyLabel = new Label("Hotkey");
         hotkeyLabel.getStyleClass().add("field-label");
         hotkeyField = new TextField(config.hotkey);
+        hotkeyField.setEditable(false);
+        hotkeyField.setAccessibleText("Global shortcut. Press Enter to record.");
+        hotkeyField.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ENTER) {
+                capturingHotkey = true;
+                hotkeyField.clear();
+                event.consume();
+            }
+        });
+        hotkeyField.focusedProperty().addListener((o, was, focused) -> {
+            if (!focused) {
+                capturingHotkey = false;
+                if (hotkeyField.getText().isBlank()) hotkeyField.setText(config.hotkey);
+            }
+        });
         hotkeyField.setMaxWidth(180);
         hotkeyField.setPrefWidth(180);
         hotkeyField.setAlignment(Pos.CENTER);
@@ -286,9 +394,17 @@ public final class SettingsWindow {
         Label shortcuts = new Label("Keyboard shortcuts");
         shortcuts.getStyleClass().add("field-label");
         VBox.setMargin(shortcuts, new Insets(14, 0, 0, 0));
-        vbox.getChildren().addAll(statusLabel, shortcuts);
+        ComboBox<String> language = new ComboBox<>();
+        language.getItems().addAll("English", "Español");
+        language.setValue(config.language);
+        language.setOnAction(e -> { config.language = language.getValue(); appearanceChanged.run(); });
+        vbox.getChildren().addAll(statusLabel, loginToggle(), check("Keep open until Esc",
+                !config.hideOnFocusLoss, enabled -> config.hideOnFocusLoss = !enabled),
+                row("Search bar language", language));
+        if (!showGuide) return new TitledPane("General", vbox);
+        vbox.getChildren().add(shortcuts);
         for (String[] pair : new String[][]{{"Choose search category", "Ctrl 1–6"},
-                {"Show or hide preview", "Ctrl Tab"}, {"Show actions", "Ctrl K"},
+                {"Show or hide preview", "Ctrl P / Ctrl Tab"}, {"Rebuild index", "F5"}, {"Shortcut guide", "?"}, {"Show actions", "Ctrl K"},
                 {"Reveal in Explorer", "Ctrl Enter"}, {"Open settings", "Ctrl ,"}}) {
             Label keys = new Label(pair[1]);
             keys.getStyleClass().add("kbd");
@@ -394,11 +510,12 @@ public final class SettingsWindow {
         diskSearch.setSelected(config.diskSearch);
         diskSearch.setWrapText(true);
         diskSearch.setOnAction(event -> config.diskSearch = diskSearch.isSelected());
-        Label diskHint = new Label("Includes indexed file contents on Windows Search. Restart Lumen to apply.");
+        Label diskHint = new Label("Includes indexed file contents on Windows Search. Applies when settings close.");
         diskHint.setWrapText(true);
         diskHint.getStyleClass().add("hint");
         vbox.getChildren().addAll(enableAi, backendLabel, backendBox, status, testRow,
-                aiHint, rootsLabel, rootsField, exclLabel, exclField, diskSearch, diskHint);
+                aiHint, rootsLabel, rootsField, folderButton(), exclLabel, exclField,
+                number("Folder depth", 1, 24, config.maxDepth, v -> config.maxDepth = v), diskSearch, diskHint);
 
         return new TitledPane("Search", vbox);
     }
@@ -449,40 +566,270 @@ public final class SettingsWindow {
         VBox vbox = new VBox(8);
         vbox.setPadding(new Insets(8, 0, 0, 0));
 
-        Label infoLabel = new Label("Custom commands (name → command line). Edit config.json directly for now.");
-        infoLabel.getStyleClass().add("field-hint");
-        infoLabel.setWrapText(true);
-
-        // Show current custom commands
-        if (config.customCommands != null && !config.customCommands.isEmpty()) {
-            for (java.util.Map.Entry<String, String> entry : config.customCommands.entrySet()) {
-                HBox cmdRow = new HBox(12);
-                Label nameLabel = new Label(entry.getKey());
-                nameLabel.setMinWidth(120);
-                nameLabel.getStyleClass().add("cmd-name");
-                Label cmdLabel = new Label(entry.getValue());
-                cmdLabel.getStyleClass().add("cmd-value");
-                cmdRow.getChildren().addAll(nameLabel, cmdLabel);
-                vbox.getChildren().add(cmdRow);
-            }
+        Label hint = new Label("Create an app alias or a command. Commands ask before running.");
+        hint.setWrapText(true);
+        ComboBox<String> kind = new ComboBox<>();
+        kind.getItems().addAll("App alias", "Command");
+        kind.setValue("App alias");
+        ComboBox<String> names = new ComboBox<>();
+        names.setEditable(true);
+        names.setMaxWidth(Double.MAX_VALUE);
+        names.setPromptText("New name or existing entry");
+        TextField target = new TextField();
+        target.setPromptText("Full application path");
+        TextField directory = new TextField();
+        directory.setPromptText("Optional working folder");
+        TextArea arguments = new TextArea();
+        arguments.setPromptText("One argument per line, without extra quotes");
+        arguments.setPrefRowCount(3);
+        arguments.setAccessibleText("Arguments");
+        directory.visibleProperty().bind(kind.valueProperty().isEqualTo("Command"));
+        directory.managedProperty().bind(directory.visibleProperty());
+        arguments.visibleProperty().bind(directory.visibleProperty());
+        arguments.managedProperty().bind(directory.visibleProperty());
+        Path file = Config.dataDir().resolve("aliases.json");
+        var mapper = dev.lumen.util.Json.mapper();
+        try {
+            var entries = Files.exists(file) ? (com.fasterxml.jackson.databind.node.ObjectNode)
+                    mapper.readTree(file.toFile()) : mapper.createObjectNode();
+            entries.fieldNames().forEachRemaining(names.getItems()::add);
+            names.setOnAction(e -> {
+                if (names.getValue() == null) return;
+                var node = entries.get(names.getValue());
+                if (node == null) return;
+                kind.setValue(node.isTextual() ? "App alias" : "Command");
+                target.setText(node.isTextual() ? node.asText() : node.path("path").asText());
+                directory.setText(node.path("workingDirectory").asText(""));
+                var lines = new java.util.ArrayList<String>();
+                node.path("args").forEach(a -> lines.add(a.asText()));
+                arguments.setText(String.join("\n", lines));
+            });
+            Button browse = button("Browse…", () -> {
+                var selected = new FileChooser().showOpenDialog(stage);
+                if (selected != null) target.setText(selected.getPath());
+            });
+            HBox.setHgrow(target, Priority.ALWAYS);
+            Button save = button("Save entry", () -> {
+                String name = names.getEditor().getText().strip();
+                String path = target.getText().strip();
+                try {
+                    if (name.isEmpty() || !Path.of(path).isAbsolute()) throw new IllegalArgumentException();
+                    var next = entries.deepCopy();
+                    if ("App alias".equals(kind.getValue())) next.put(name, path);
+                    else {
+                        var entry = next.putObject(name);
+                        entry.put("path", path);
+                        var args = entry.putArray("args");
+                        arguments.getText().lines().forEach(args::add);
+                        if (!directory.getText().isBlank()) {
+                            String folder = directory.getText().strip();
+                            if (!Path.of(folder).isAbsolute()) throw new IllegalArgumentException();
+                            entry.put("workingDirectory", folder);
+                        }
+                    }
+                    Files.createDirectories(file.getParent());
+                    Path temp = Files.createTempFile(file.getParent(), "aliases-", ".tmp");
+                    try {
+                        mapper.writerWithDefaultPrettyPrinter().writeValue(temp.toFile(), next);
+                        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                    } finally { Files.deleteIfExists(temp); }
+                    entries.set(name, next.get(name));
+                    if (!names.getItems().contains(name)) names.getItems().add(name);
+                    hint.setText("Saved. Available when settings close.");
+                } catch (IllegalArgumentException ex) {
+                    hint.setText("Enter a name and use absolute paths.");
+                } catch (java.io.IOException ex) { hint.setText("Could not save aliases.json."); }
+            });
+            vbox.getChildren().addAll(hint, row("Entry type", kind), row("Name", names),
+                    new HBox(8, target, browse), directory, arguments, save);
+        } catch (java.io.IOException | RuntimeException ex) {
+            vbox.getChildren().add(new Label("Cannot edit aliases.json. Check the file format."));
         }
-
-        vbox.getChildren().add(infoLabel);
-
+        if (config.customCommands != null && !config.customCommands.isEmpty())
+            vbox.getChildren().add(new Label("Legacy commands: " + String.join(", ", config.customCommands.keySet())));
         return new TitledPane("Commands", vbox);
     }
 
-    private TitledPane buildTerminalSection() {
-        VBox vbox = new VBox(8);
-        vbox.setPadding(new Insets(8, 0, 0, 0));
+    private Button button(String text, Runnable action) {
+        Button b = new Button(text);
+        b.setOnAction(e -> action.run());
+        return b;
+    }
 
-        Label infoLabel = new Label("Type term to browse installed shells. Try term cmd or term powershell.");
-        infoLabel.getStyleClass().add("field-hint");
-        infoLabel.setWrapText(true);
+    private HBox row(String text, Control input) {
+        Label label = new Label(text);
+        label.setLabelFor(input);
+        HBox.setHgrow(input, Priority.ALWAYS);
+        label.setMinWidth(172);
+        input.setAccessibleText(text);
+        HBox box = new HBox(12, label, input);
+        box.setAlignment(Pos.CENTER_LEFT);
+        return box;
+    }
 
-        vbox.getChildren().add(infoLabel);
+    private HBox number(String name, int min, int max, int current, java.util.function.IntConsumer apply) {
+        Spinner<Integer> spinner = new Spinner<>(min, max, current);
+        spinner.setPrefWidth(115);
+        spinner.valueProperty().addListener((obs, old, val) -> {
+            apply.accept(val);
+            appearanceChanged.run();
+        });
+        return row(name, spinner);
+    }
 
-        return new TitledPane("Terminal", vbox);
+    private CheckBox check(String text, boolean selected, java.util.function.Consumer<Boolean> apply) {
+        CheckBox box = new CheckBox(text);
+        box.setSelected(selected);
+        box.setOnAction(e -> apply.accept(box.isSelected()));
+        return box;
+    }
+
+    private Button folderButton() {
+        return button("Add folder…", () -> {
+            var chosen = new javafx.stage.DirectoryChooser().showDialog(stage);
+            if (chosen != null && rootsField.getText().lines().noneMatch(chosen.getPath()::equalsIgnoreCase))
+                rootsField.setText((rootsField.getText().strip() + "\n" + chosen.getPath()).strip());
+        });
+    }
+
+    private CheckBox loginToggle() {
+        Path shortcut = Path.of(System.getenv().getOrDefault("APPDATA", "."),
+                "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Lumen.lnk");
+        Path paused = shortcut.resolveSibling("Lumen.lnk.disabled");
+        String exe = System.getProperty("jpackage.app-path");
+        CheckBox login = new CheckBox("Launch at login");
+        login.setSelected(Files.exists(shortcut));
+        login.setDisable(exe == null);
+        login.setOnAction(e -> {
+            try {
+                if (!login.isSelected()) Files.move(shortcut, paused);
+                else if (Files.exists(paused)) Files.move(paused, shortcut);
+                else {
+                    Files.createDirectories(shortcut.getParent());
+                    var pb = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32",
+                            "WindowsPowerShell", "v1.0", "powershell.exe").toString(), "-NoProfile", "-NonInteractive",
+                            "-Command", "$ErrorActionPreference='Stop'; $s=(New-Object -ComObject WScript.Shell)"
+                            + ".CreateShortcut($env:LUMEN_LINK); $s.TargetPath=$env:LUMEN_EXE; $s.Save()");
+                    pb.environment().put("LUMEN_LINK", shortcut.toString());
+                    pb.environment().put("LUMEN_EXE", exe);
+                    login.setDisable(true);
+                    pb.start().onExit().thenRun(() -> javafx.application.Platform.runLater(() -> {
+                        login.setDisable(false);
+                        login.setSelected(Files.exists(shortcut));
+                        if (!login.isSelected()) login.setText("Could not create login shortcut");
+                    }));
+                }
+            } catch (java.io.IOException ex) {
+                login.setSelected(Files.exists(shortcut));
+                login.setText("Could not update login shortcut");
+            }
+        });
+        return login;
+    }
+
+    private TitledPane buildProviders() {
+        VBox box = new VBox(10);
+        for (String id : List.of("index", "aliases", "calculator", "commands", "terminal", "windows", "web")) {
+            String label = switch (id) {
+                case "index" -> "Indexed apps and files";
+                case "terminal" -> "Terminals (term cmd or term powershell)";
+                default -> Character.toUpperCase(id.charAt(0)) + id.substring(1);
+            };
+            box.getChildren().add(check(label, !config.disabledProviders.contains(id), on -> {
+                var disabled = new java.util.HashSet<>(config.disabledProviders);
+                if (on) disabled.remove(id); else disabled.add(id);
+                config.disabledProviders = java.util.Set.copyOf(disabled);
+            }));
+        }
+        ComboBox<String> engine = new ComboBox<>();
+        var engines = java.util.Map.of("Google", "https://www.google.com/search?q=%s",
+                "Bing", "https://www.bing.com/search?q=%s", "DuckDuckGo", "https://duckduckgo.com/?q=%s");
+        engine.getItems().addAll("Google", "Bing", "DuckDuckGo");
+        engine.setPromptText("Custom");
+        engines.forEach((name, url) -> { if (url.equals(config.webSearchUrl)) engine.setValue(name); });
+        engine.setOnAction(e -> config.webSearchUrl = engines.get(engine.getValue()));
+        TextArea bangs = new TextArea();
+        bangs.setPrefRowCount(3);
+        bangs.setAccessibleText("Search shortcuts");
+        bangs.setPromptText("!wiki https://en.wikipedia.org/wiki/Special:Search?search=%s");
+        config.bangs.forEach((key, value) -> bangs.appendText(key + " " + value + "\n"));
+        Label status = new Label("One shortcut and HTTPS template per line. Use %s for the query.");
+        status.setWrapText(true);
+        box.getChildren().addAll(row("Web search engine", engine), status, bangs,
+                button("Save shortcuts", () -> {
+                    var map = new java.util.LinkedHashMap<String,String>();
+                    for (String line : bangs.getText().lines().toList()) {
+                        if (line.isBlank()) continue;
+                        String[] parts = line.strip().split("\\s+", 2);
+                        if (parts.length != 2 || !parts[0].matches("![\\w-]+") || !Config.validWebTemplate(parts[1])) {
+                            status.setText("Use !name followed by an HTTPS URL containing %s.");
+                            return;
+                        }
+                        map.put(parts[0], parts[1]);
+                    }
+                    config.bangs = java.util.Map.copyOf(map);
+                    status.setText("Shortcuts saved.");
+                }));
+        return new TitledPane("Providers", box);
+    }
+
+    private void updateStats() {
+        try {
+            var file = config.indexPath();
+            String details = Files.exists(file) ? String.format(" · %.1f MiB%nLast saved %s",
+                    Files.size(file) / 1048576.0, Files.getLastModifiedTime(file).toInstant()
+                            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().withNano(0)) : "";
+            indexSummary.setText(String.format("%,d items", indexStore.size()) + details + "\n" + indexStatus.get());
+        } catch (java.io.IOException ex) { indexSummary.setText("Index file unavailable"); }
+    }
+
+    private TitledPane buildIndex() {
+        indexSummary = new Label();
+        updateStats();
+        return new TitledPane("Index", new VBox(14, indexSummary,
+                button("Rebuild now", () -> { applyChanges(); rebuild.run(); indexSummary.setText("Updating index…"); }),
+                button("Open data folder", () -> ShellLauncher.open(Config.dataDir().toString()))));
+    }
+
+    private TitledPane buildAdvanced() {
+        Label status = new Label("Export excludes secrets, commands, AI and clipboard permissions.");
+        status.setWrapText(true);
+        VBox box = new VBox(12, check("Log errors only", config.errorsOnly, v -> config.errorsOnly = v),
+                button("Open log", () -> ShellLauncher.open(Config.dataDir().resolve("lumen.log").toString())),
+                status);
+        for (String action : List.of("Export preferences", "Import preferences", "Reset preferences")) {
+            box.getChildren().add(button(action, () -> {
+                FileChooser chooser = new FileChooser();
+                chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
+                try {
+                    if (action.startsWith("Export")) {
+                        chooser.setInitialFileName("lumen-preferences.json");
+                        var file = chooser.showSaveDialog(stage);
+                        if (file == null) return;
+                        applyChanges();
+                        config.exportPreferences(file.toPath());
+                        status.setText("Preferences exported.");
+                        return;
+                    }
+                    var file = action.startsWith("Import") ? chooser.showOpenDialog(stage) : null;
+                    if (action.startsWith("Import") && file == null) return;
+                    var confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                            "Replace appearance, hotkey, search locations and web destinations? Only import trusted files.",
+                            ButtonType.CANCEL, ButtonType.OK);
+                    confirm.initOwner(stage);
+                    if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+                    String before = config.hotkey;
+                    if (file == null) config.applyPreferences(new Config());
+                    else config.importPreferences(file.toPath());
+                    if (!before.equals(config.hotkey)) applyHotkeyNow(config.hotkey);
+                    buildScene();
+                    applyChanges();
+                } catch (java.io.IOException | RuntimeException ex) {
+                    status.setText("Could not complete this action. Check the file and its settings.");
+                }
+            }));
+        }
+        return new TitledPane("Advanced", box);
     }
 
     private TitledPane buildAppearanceSection() {
@@ -492,7 +839,7 @@ public final class SettingsWindow {
         Label themeLabel = new Label("Color theme");
         themeLabel.getStyleClass().add("field-label");
         ComboBox<String> themes = new ComboBox<>();
-        themes.getItems().addAll("Dark", "Light", "System");
+        themes.getItems().addAll("Dark", "Light", "System", "High contrast");
         themes.setValue(config.theme);
         themes.setOnAction(e -> {
             config.theme = themes.getValue();
@@ -510,20 +857,29 @@ public final class SettingsWindow {
         explanation.getStyleClass().add("field-hint");
 
         // Result count
-        Label maxResultsLabel = new Label("Max results:");
         Spinner<Integer> maxResultsSpinner = new Spinner<>(5, 200, config.maxResults);
         maxResultsSpinner.valueProperty().addListener((obs, old, val) -> {
             config.maxResults = val;
             System.out.println("Max results set to: " + val);
         });
 
-        vbox.getChildren().addAll(themeLabel, themes, compact, explanation, maxResultsLabel, maxResultsSpinner);
+        vbox.getChildren().addAll(themeLabel, themes, compact, explanation,
+                number("Width (px)", 640, 1100, config.overlayWidth, v -> {
+                    config.overlayWidth = v; config.monitorPositions.clear();
+                }),
+                number("Distance from top (%)", 0, 75, config.verticalPercent, v -> {
+                    config.verticalPercent = v; config.monitorPositions.clear();
+                }),
+                number("Opacity (%)", 75, 100, config.opacityPercent, v -> config.opacityPercent = v),
+                number("Row height (px)", 48, 72, config.rowHeight, v -> config.rowHeight = v),
+                check("Reduce motion", config.reduceMotion, v -> config.reduceMotion = v),
+                row("Maximum results", maxResultsSpinner));
 
         return new TitledPane("Appearance", vbox);
     }
 
     private void applyHotkeyNow(String newSpec) {
-        // Update the config first so the UI reflects it immediately
+        String previous = HotkeyManager.activeSpec();
         config.hotkey = newSpec;
         hotkeyField.setText(newSpec);
 
@@ -534,13 +890,17 @@ public final class SettingsWindow {
             if (label != null) {
                 TrayManager.notify("Hotkey set", "Using " + label + " to open Lumen");
                 // Update field to show what actually registered
-                hotkeyField.setText(label);
+                String effective = HotkeyManager.activeSpec();
+                if (effective != null && HotkeySpec.isValid(effective)) config.hotkey = effective;
+                hotkeyField.setText(config.hotkey);
+                config.save();
             } else {
                 TrayManager.notify("Hotkey unavailable",
                         "Another app owns " + newSpec + ". Right-click the tray icon to open Lumen.");
-                // Reset to default
-                config.hotkey = "ALT+SPACE";
-                hotkeyField.setText("ALT+SPACE");
+                config.hotkey = previous == null || !HotkeySpec.isValid(previous) ? "ALT+SPACE" : previous;
+                hotkeyField.setText(config.hotkey);
+                config.save();
+                HotkeyManager.install(config.hotkey, settingsOverlayCallback);
             }
         });
     }
@@ -566,6 +926,8 @@ public final class SettingsWindow {
     /** Show the settings window, centered over the owner (or the screen when it is hidden). */
     public void show() {
         if (stage.isShowing()) { stage.toFront(); return; }
+        statsTimer.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        statsTimer.play();
         Theme.apply(stage.getScene().getRoot(), config.theme);
         stage.setOnShown(event -> {
             double chromeWidth = stage.getWidth() - stage.getScene().getWidth();
@@ -587,8 +949,9 @@ public final class SettingsWindow {
     private void centerOnScreen() {
         javafx.geometry.Rectangle2D bounds;
         if (ownerStage != null && ownerStage.isShowing()) {
-            bounds = new javafx.geometry.Rectangle2D(ownerStage.getX(), ownerStage.getY(),
-                    ownerStage.getWidth(), ownerStage.getHeight());
+            bounds = Screen.getScreensForRectangle(ownerStage.getX(), ownerStage.getY(),
+                    ownerStage.getWidth(), ownerStage.getHeight()).stream().findFirst()
+                    .orElse(Screen.getPrimary()).getVisualBounds();
         } else {
             bounds = Screen.getPrimary().getVisualBounds();
         }

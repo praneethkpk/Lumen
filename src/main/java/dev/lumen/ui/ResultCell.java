@@ -62,9 +62,8 @@ public final class ResultCell extends ListCell<Hit> {
         action.setMinWidth(Region.USE_PREF_SIZE);
         getStyleClass().add("result-cell");
         root.getStyleClass().add("result-row");
-        root.setMinHeight(56);
-        root.setPrefHeight(56);
-        root.setMaxHeight(56);
+        root.setMinHeight(0);
+        root.setMaxHeight(Double.MAX_VALUE);
 
         badge.getStyleClass().add("badge");
         badge.setMinSize(32, 32);

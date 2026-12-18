@@ -43,6 +43,16 @@ public final class Config {
     public volatile int maxResults = 40;
 
     public String theme = "Dark";
+    public int overlayWidth = 760;
+    public int verticalPercent = 18;
+    public int opacityPercent = 100;
+    public int rowHeight = 56;
+    public boolean reduceMotion = false;
+    public boolean errorsOnly = false;
+    public String language = "English";
+    public java.util.Map<String, double[]> monitorPositions = new java.util.HashMap<>();
+    public volatile java.util.Set<String> disabledProviders = java.util.Set.of();
+    public volatile java.util.Map<String,String> bangs = java.util.Map.of();
     public boolean compactMode = false;
 
     /** When true the overlay opens once at startup so a fresh install is obviously working. */
@@ -62,7 +72,7 @@ public final class Config {
     public boolean hideOnFocusLoss = true;
 
     /** %s is replaced with the URL-encoded query. */
-    public String webSearchUrl = "https://www.google.com/search?q=%s";
+    public volatile String webSearchUrl = "https://www.google.com/search?q=%s";
 
     /** API key for the AI search endpoint (optional; leave blank for keyless endpoints). */
     public String freeLLMApiKey = "";
@@ -204,7 +214,15 @@ public final class Config {
     }
 
     private void sanitize() {
-        if (theme == null || !List.of("Dark", "Light", "System").contains(theme)) theme = "Dark";
+        if (theme == null || !List.of("Dark", "Light", "System", "High contrast").contains(theme)) theme = "Dark";
+        if (monitorPositions == null) monitorPositions = new java.util.HashMap<>();
+        if (disabledProviders == null) disabledProviders = java.util.Set.of();
+        if (bangs == null) bangs = java.util.Map.of();
+        if (!"Español".equals(language)) language = "English";
+        overlayWidth = Math.clamp(overlayWidth, 640, 1100);
+        rowHeight = Math.clamp(rowHeight, 48, 72);
+        opacityPercent = Math.clamp(opacityPercent, 75, 100);
+        verticalPercent = Math.clamp(verticalPercent, 0, 75);
         if (hotkey == null || hotkey.isBlank()) {
             hotkey = "ALT+SPACE";
         }
@@ -258,6 +276,51 @@ public final class Config {
         if (aiMaxOutputChars < 100 || aiMaxOutputChars > 10_000) {
             aiMaxOutputChars = 1200;
         }
+    }
+
+    // Use a positive list so new credential and execution settings stay local by default.
+    private static final List<String> PORTABLE = List.of("hotkey", "theme", "roots", "excludedDirs",
+            "maxResults", "maxDepth", "diskSearch", "compactMode", "overlayWidth", "verticalPercent",
+            "rowHeight", "opacityPercent", "reduceMotion", "hideOnFocusLoss", "showOnStartup",
+            "disabledProviders", "webSearchUrl", "bangs", "errorsOnly", "language");
+
+    public static boolean validWebTemplate(String template) {
+        try {
+            var uri = java.net.URI.create(template.replace("%s", "test"));
+            return template.contains("%s") && "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null;
+        } catch (RuntimeException e) { return false; }
+    }
+
+    public void exportPreferences(Path file) throws IOException {
+        var tree = Json.mapper().valueToTree(this);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) tree).retain(PORTABLE);
+        Json.mapper().writerWithDefaultPrettyPrinter().writeValue(file.toFile(), tree);
+    }
+
+    public void importPreferences(Path file) throws IOException {
+        var node = Json.mapper().readTree(file.toFile());
+        if (!node.isObject() || !node.has("theme")) throw new IOException("Invalid preferences");
+        var selected = ((com.fasterxml.jackson.databind.node.ObjectNode) node).retain(PORTABLE);
+        var candidate = Json.mapper().treeToValue(selected, Config.class);
+        candidate.sanitize();
+        if (!dev.lumen.platform.HotkeySpec.isValid(candidate.hotkey)
+                || !validWebTemplate(candidate.webSearchUrl)
+                || candidate.bangs.values().stream().anyMatch(v -> !validWebTemplate(v))
+                || candidate.roots.stream().anyMatch(v -> v == null || !absoluteFolder(v))
+                || candidate.excludedDirs.stream().anyMatch(java.util.Objects::isNull))
+            throw new IOException("Invalid preferences");
+        applyPreferences(candidate);
+    }
+
+    private static boolean absoluteFolder(String value) {
+        try { return Path.of(value).isAbsolute(); }
+        catch (RuntimeException ex) { return false; }
+    }
+
+    public void applyPreferences(Config candidate) throws IOException {
+        var tree = (com.fasterxml.jackson.databind.node.ObjectNode) Json.mapper().valueToTree(candidate);
+        Json.mapper().readerForUpdating(this).readValue(tree.retain(PORTABLE));
+        monitorPositions.clear();
     }
 
     public void save() {

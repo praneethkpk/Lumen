@@ -37,9 +37,10 @@ Press Ctrl+1 through Ctrl+6 for All, Apps, Files, Folders, Windows and Commands.
 Switching categories keeps your text. Ctrl+Tab previews the selection and Ctrl+K
 opens actions, including pinning local items for quick access.
 
-Open Settings with Ctrl+, and choose Appearance for Dark, Light or System.
+Open Settings with Ctrl+, and choose Appearance for Dark, Light, System or High contrast.
 In compact mode, type to search or press Down to browse pinned and recent items.
-See [Phase 2 measurements and checks](docs/PHASE2.md).
+Press Ctrl+P for preview, F5 to rebuild the index, or ? in an empty bar for shortcuts.
+See the [settings guide and Phase 5 memory and speed comparison](docs/PHASE5.md).
 
 ## Commands and privacy
 
@@ -152,7 +153,7 @@ hotkey instead.
 - **Web search** — anything else offers "Search the web for …" as the last row.
 - **Search beyond configured folders** — Lumen prefers the Everything SDK for names,
   then tries Windows Search for indexed names and content. Local results appear independently.
-  Disable this under Settings → Search and restart to restrict file results to configured roots.
+  Disable this under Settings → Search and close settings to restrict file results to configured roots.
   See [Phase 3 setup, coverage and measurements](docs/PHASE3.md).
 
 ## Query syntax
@@ -341,7 +342,7 @@ criteria and effort estimates:
 - [x] Everything SDK and Windows Search integration (P1)
 - [x] jlink runtime + AppCDS: smaller install, faster cold start (P1)
 - [x] UWP/Store apps, actions menu, launch feedback and personal aliases (P1)
-- [ ] Settings UI with live hotkey capture (P1)
+- [x] Settings UI with live hotkey capture, onboarding, provider controls and portable preferences (P1)
 - [ ] Complete the Lumen visual identity in JavaFX (P1)
 - [x] Opt-in clipboard history and confirmed system commands
 - [ ] Document content search (P2)

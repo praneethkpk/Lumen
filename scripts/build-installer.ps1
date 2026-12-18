@@ -33,6 +33,12 @@ if (-not $jpackage) {
     throw "jpackage not found; use a JDK 17+ (not a JRE) and add its bin folder to PATH"
 }
 
+$compiler = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (Test-Path $compiler) {
+    & $compiler /nologo /optimize+ /platform:x64 /target:winexe /out:target\lib\CatalogWorker.exe scripts\CatalogWorker.cs
+    if ($LASTEXITCODE) { throw 'Catalog worker build failed' }
+}
+
 # The runtime image is built from JavaFX jmods, which are not published to Maven Central;
 # they ship in the JavaFX SDK. Cache them under .cache\ so repeat builds are offline.
 $fxJar = Get-ChildItem target\lib -Filter 'javafx-controls-*-win.jar' | Select-Object -First 1
@@ -99,7 +105,10 @@ $jpackageArgs = @(
     '--input', 'target\lib',
     '--main-jar', $jar.Name,
     '--main-class', 'dev.lumen.Launcher',
-    '--dest', 'dist'
+    '--dest', 'dist',
+    '--java-options', '-Xms16m',
+    '--java-options', '-XX:MinHeapFreeRatio=10',
+    '--java-options', '-XX:MaxHeapFreeRatio=25'
 )
 
 if (-not $FullRuntime) {
@@ -125,8 +134,7 @@ if (-not $FullRuntime) {
     Copy-Item $cdsArchive.FullName (Join-Path 'dist\Lumen' 'app\lumen.jsa') -Force
     $cfgPath = Join-Path 'dist\Lumen' 'app\Lumen.cfg'
     $cfg = Get-Content $cfgPath -Raw
-    $cfg = Get-Content $cfgPath -Raw
-    $cfg = $cfg -replace '(?ms)^\[JavaOptions\].*$', "[JavaOptions]`r`njava-options=-Djpackage.app-version=$appVersion -XX:SharedArchiveFile=`$APPDIR/lumen.jsa -XX:+AutoCreateSharedArchive -Xshare:auto"
+    $cfg = $cfg -replace '(?m)^\[JavaOptions\]', "[JavaOptions]`r`njava-options=-XX:SharedArchiveFile=`$APPDIR/lumen.jsa`r`njava-options=-Xshare:auto"
     Set-Content -Path $cfgPath -Value $cfg -NoNewline
 }
 

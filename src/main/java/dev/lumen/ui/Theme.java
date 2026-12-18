@@ -19,6 +19,7 @@ final class Theme {
                 // Missing personalization settings fall back to the dark palette.
             }
         }
+        root.pseudoClassStateChanged(PseudoClass.getPseudoClass("contrast"), "High contrast".equals(preference));
         root.pseudoClassStateChanged(PseudoClass.getPseudoClass("light"), light);
     }
 }

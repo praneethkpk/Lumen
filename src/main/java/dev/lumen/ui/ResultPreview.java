@@ -28,6 +28,7 @@ public final class ResultPreview {
 
     private final VBox container = new VBox();
     private final HBox header = new HBox(12);
+    private final javafx.scene.image.ImageView icon = new javafx.scene.image.ImageView();
     private final Label titleLabel = new Label();
     private final Label subtitleLabel = new Label();
     private final TextArea contentArea = new TextArea();
@@ -74,7 +75,10 @@ public final class ResultPreview {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        header.getChildren().addAll(headerText, spacer);
+        icon.setFitWidth(28);
+        icon.setFitHeight(28);
+        icon.managedProperty().bind(icon.imageProperty().isNotNull());
+        header.getChildren().addAll(icon, headerText, spacer);
 
         // Content area
         contentArea.getStyleClass().add("preview-content");
@@ -138,6 +142,13 @@ public final class ResultPreview {
         }
 
         IndexItem item = hit.item();
+        icon.setImage(null);
+        if (dev.lumen.platform.ShellIcons.supports(item.kind())) {
+            icon.setUserData(item);
+            dev.lumen.platform.ShellIcons.request(item, image -> {
+                if (icon.getUserData() == item) icon.setImage(image);
+            });
+        } else icon.setUserData(null);
         titleLabel.setText(item.title());
         subtitleLabel.setText(item.subtitle());
 

@@ -22,7 +22,7 @@ import java.util.Map;
  */
 public final class SearchEngine {
 
-    private final List<Provider> providers;
+    private volatile List<Provider> providers;
     private final Config config;
     private final UsageStore usage;
 
@@ -42,6 +42,22 @@ public final class SearchEngine {
         else usage.recordChoice(route == null ? raw : route.query().raw(), path);
     }
 
+    public void replaceAliases(dev.lumen.providers.AliasProvider aliases) {
+        var updated = new ArrayList<>(providers);
+        updated.removeIf(p -> p instanceof dev.lumen.providers.AliasProvider);
+        if (!aliases.empty()) updated.add(aliases);
+        updated.sort(Comparator.comparingInt(Provider::order));
+        providers = List.copyOf(updated);
+    }
+
+    public void replaceDisk(dev.lumen.providers.DiskProvider disk) {
+        var updated = new ArrayList<>(providers);
+        updated.removeIf(p -> p instanceof dev.lumen.providers.DiskProvider);
+        if (disk != null) updated.add(disk);
+        updated.sort(Comparator.comparingInt(Provider::order));
+        providers = List.copyOf(updated);
+    }
+
     public void cancelPending() {
         for (Provider provider : providers) {
             if (provider.explicitOnly()) provider.cancelPending();
@@ -53,9 +69,14 @@ public final class SearchEngine {
     Plan plan(String rawQuery) {
         SearchQuery parsed = SearchQuery.parse(rawQuery);
         String[] parts = parsed.raw().strip().split("\\s+", 2);
+        List<Provider> providers = this.providers;
+        if (parts[0].startsWith("!") && config.bangs.containsKey(parts[0])) {
+            return new Plan(parsed, providers.stream().filter(p -> p.id().equals("web")
+                    && !config.disabledProviders.contains("web")).toList());
+        }
         for (Provider p : providers) {
             if (p.explicitOnly() && p.aliases().stream().anyMatch(parts[0]::equalsIgnoreCase)) {
-                return parts.length == 2 ? new Plan(SearchQuery.parse(parts[1]), List.of(p))
+                return parts.length == 2 && !config.disabledProviders.contains(p.id()) ? new Plan(SearchQuery.parse(parts[1]), List.of(p))
                         : new Plan(parsed, List.of());
             }
         }
@@ -70,6 +91,7 @@ public final class SearchEngine {
         int length = query.normalized().length();
         List<Provider> eligible = new ArrayList<>();
         for (Provider p : providers) {
+            if (config.disabledProviders.contains(p.id())) continue;
             boolean diskScope = p instanceof dev.lumen.providers.DiskProvider && route != null
                     && route.provider() instanceof dev.lumen.providers.IndexProvider
                     && query.recentHours() == null
@@ -128,7 +150,7 @@ public final class SearchEngine {
         // Score each tied candidate once. Index and Everything already include usage in their
         // scores; applying it here again would double count pins, recency and frequency.
         var tokens = resolveSynonymsForTokens(query.tokens());
-        var normalized = resolveSynonyms(query.normalized());
+        var canonicals = tokens.stream().map(SynonymRegistry::getCanonical).toList();
         var ranked = new ArrayList<Ranked>(best.size());
         var scores = new java.util.HashSet<Integer>();
         var tied = new java.util.HashSet<Integer>();
@@ -141,8 +163,20 @@ public final class SearchEngine {
                 continue;
             }
             if (Thread.currentThread().isInterrupted()) return List.of();
-            ranked.add(new Ranked(h, fuzzyMatchBonus(tokens, h.item()),
-                    synonymMatchBonus(normalized, h.item(), tokens), tokenMatchBonus(tokens, h.item())));
+            String title = SearchText.lower(h.item().title());
+            String path = SearchText.lower(h.item().path());
+            int direct = 0, synonym = 0, related = 0;
+            for (int i = 0; i < tokens.size(); i++) {
+                String token = tokens.get(i);
+                if (title.contains(token)) direct += 5;
+                if (path.contains(token)) direct += 2;
+                String canonical = canonicals.get(i);
+                if (canonical != null) {
+                    if (title.contains(canonical)) { synonym += 10; related += 8; }
+                    if (path.contains(canonical)) { synonym += 5; related += 4; }
+                }
+            }
+            ranked.add(new Ranked(h, fuzzyMatchBonus(tokens, title, path), synonym, direct + related));
         }
         ranked.sort(Comparator.comparingInt((Ranked r) -> r.hit().score()).reversed()
                 .thenComparing(Comparator.comparingInt(Ranked::fuzzy).reversed())
@@ -177,17 +211,6 @@ public final class SearchEngine {
     }
 
     /**
-     * Resolves synonyms in a query. E.g., "chrome" -> "google chrome".
-     */
-    private String resolveSynonyms(String query) {
-        if (query == null || query.isEmpty()) {
-            return query;
-        }
-        String canonical = SynonymRegistry.getCanonical(query);
-        return canonical != null ? canonical : query;
-    }
-
-    /**
      * Resolves synonyms for each token in a multi-token query.
      */
     private List<String> resolveSynonymsForTokens(List<String> tokens) {
@@ -199,84 +222,8 @@ public final class SearchEngine {
         return resolved;
     }
 
-    /**
-     * Computes a bonus for synonym matches. More matches = higher bonus.
-     */
-    private int synonymMatchBonus(String normalizedQuery, IndexItem item, List<String> tokens) {
-        if (item == null || normalizedQuery == null) {
-            return 0;
-        }
-
+    private int fuzzyMatchBonus(List<String> tokens, String titleLower, String pathLower) {
         int bonus = 0;
-        String titleLower = SearchText.lower(item.title());
-        String pathLower = SearchText.lower(item.path());
-
-        for (String token : tokens) {
-            String canonical = SynonymRegistry.getCanonical(token);
-            if (canonical != null) {
-                // Bonus if the canonical term appears in title or path
-                if (titleLower.contains(canonical)) {
-                    bonus += 10;
-                }
-                if (pathLower.contains(canonical)) {
-                    bonus += 5;
-                }
-            }
-        }
-
-        return bonus;
-    }
-
-    /**
-     * Computes a bonus for matching more tokens in multi-token queries.
-     * Higher bonus for matching more words.
-     */
-    private int tokenMatchBonus(List<String> tokens, IndexItem item) {
-        if (tokens.isEmpty()) {
-            return 0;
-        }
-
-        int bonus = 0;
-        String titleLower = SearchText.lower(item.title());
-        String pathLower = SearchText.lower(item.path());
-
-        for (String token : tokens) {
-            // Direct token match
-            if (titleLower.contains(token)) {
-                bonus += 5;
-            }
-            if (pathLower.contains(token)) {
-                bonus += 2;
-            }
-
-            // Synonym match
-            String canonical = SynonymRegistry.getCanonical(token);
-            if (canonical != null) {
-                if (titleLower.contains(canonical)) {
-                    bonus += 8;
-                }
-                if (pathLower.contains(canonical)) {
-                    bonus += 4;
-                }
-            }
-        }
-
-        return bonus;
-    }
-
-    /**
-     * Computes a fuzzy match bonus for typo tolerance.
-     * Gives bonus points when query tokens fuzzy-match the item title/path.
-     */
-    private int fuzzyMatchBonus(List<String> tokens, IndexItem item) {
-        if (tokens.isEmpty() || item == null) {
-            return 0;
-        }
-
-        int bonus = 0;
-        String titleLower = SearchText.lower(item.title());
-        String pathLower = SearchText.lower(item.path());
-
         for (String token : tokens) {
             if (token.length() < 2) continue;
 

@@ -56,11 +56,21 @@ public final class WebSearchProvider implements Provider {
         if (q.isEmpty()) {
             return List.of();
         }
+        String template = config.webSearchUrl;
+        if (q.startsWith("!")) {
+            String[] parts = q.split("\\s+", 2);
+            if (config.bangs.containsKey(parts[0])) {
+                if (parts.length < 2) return List.of();
+                template = config.bangs.get(parts[0]);
+                if (!Config.validWebTemplate(template)) return List.of();
+                q = parts[1];
+            }
+        }
         String encoded = URLEncoder.encode(q, StandardCharsets.UTF_8).replace("+", "%20");
-        String url = config.webSearchUrl.replace("%s", encoded);
+        String url = template.replace("%s", encoded);
         IndexItem item = new IndexItem(
                 "Search the web for \"" + q + "\"",
-                hostOf(config.webSearchUrl) + "   ·   Enter opens your browser",
+                hostOf(template) + "   ·   Enter opens your browser",
                 url,
                 ItemKind.WEB);
         return List.of(new Hit(item, 0));

@@ -110,6 +110,27 @@ public final class UiSmoke {
                     button.fire();
                     render(settings.scene(), button.getText().toLowerCase());
                 }
+                settings.welcome();
+                for (int page = 1; page <= 3; page++) {
+                    render(settings.scene(), "welcome" + page);
+                    if (page < 3) ((Button)settings.scene().getRoot().lookupAll(".button").stream()
+                            .filter(node -> node instanceof Button b && b.getText().equals("Next"))
+                            .findFirst().orElseThrow()).fire();
+                }
+                final boolean[] requested = {false};
+                overlay.onRebuild(() -> requested[0] = true);
+                key(KeyCode.F5, false);
+                check(requested[0], "F5 rebuild");
+                field.fireEvent(new InputMethodEvent(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+                        List.of(new InputMethodTextRun("に", InputMethodHighlight.SELECTED_RAW)), "", 0));
+                field.setText("intermediate");
+                check(list.getItems().size() == 6, "IME composition must not clear results");
+                field.setText("note");
+                field.fireEvent(new InputMethodEvent(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+                        List.of(), "", 0));
+            });
+            fx(() -> {
+                field.setText("note");
                 key(KeyCode.DIGIT3, true);
             });
             awaitRows(3);
@@ -119,6 +140,9 @@ public final class UiSmoke {
                 overlay.updateAppearance();
                 render(stage.getScene(), "light");
                 key(KeyCode.DOWN, false);
+                key(KeyCode.P,true);
+                check(stage.getScene().lookup(".result-preview").isVisible(), "Ctrl P preview");
+                key(KeyCode.P,true);
                 key(KeyCode.TAB,true);
                 check(stage.getScene().lookup(".result-preview").isVisible(), "Preview");
                 key(KeyCode.K,true);
@@ -127,6 +151,15 @@ public final class UiSmoke {
                 key(KeyCode.ESCAPE,false);
                 check(stage.getScene().lookup(".action-menu") == null, "Esc closes menu");
                 key(KeyCode.DIGIT1,true);
+            });
+            awaitRows(6);
+            fx(() -> {
+                config.theme = "High contrast";
+                config.rowHeight = 48;
+                config.overlayWidth = 660;
+                overlay.updateAppearance();
+                check(list.getFixedCellSize() == 48, "Density");
+                render(stage.getScene(), "contrast");
                 config.compactMode = true;
                 field.clear();
                 overlay.updateAppearance();

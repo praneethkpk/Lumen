@@ -14,18 +14,27 @@ public final class DiskProvider implements Provider, AutoCloseable {
             new ArrayBlockingQueue<>(1), Thread.ofPlatform().daemon().name("lumen-disk").factory());
     private final WindowsCatalog catalog;
     private volatile Provider source;
+    private volatile boolean checked;
 
     public DiskProvider(Config config, UsageStore usage) {
         catalog = new WindowsCatalog(config, usage);
         worker.execute(() -> {
             if (EverythingProvider.isAvailable()) {
                 source = new EverythingProvider(config, usage);
+                checked = true;
                 return;
             }
             System.err.println("[disk] Everything unavailable. Trying Windows Search.");
             if (catalog.open()) source = catalog;
             else System.err.println("[disk] Windows Search unavailable. Using configured roots.");
+            checked = true;
         });
+    }
+
+    public String status() {
+        if (source instanceof EverythingProvider) return "Everything";
+        if (source == catalog && catalog != null && catalog.running()) return "Windows Search";
+        return checked ? "Offline · using local folders" : "Checking availability…";
     }
 
     DiskProvider(Provider testSource) {

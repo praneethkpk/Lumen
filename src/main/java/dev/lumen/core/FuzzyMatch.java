@@ -58,26 +58,26 @@ public final class FuzzyMatch {
             return new Result(true, 0, maxDistance);
         }
 
-        String[] words = target.split("\\s+");
+        // Match the original \s+ boundaries without compiling a regex or allocating
+        // a string for every path segment. Only plausible edits need a substring.
         int bestDistance = Integer.MAX_VALUE;
-
-        for (String word : words) {
-            if (word.isEmpty()) continue;
-
-            // Check prefix match
-            if (word.startsWith(query)) {
+        for (int i = 0; i < target.length();) {
+            if (separator(target.charAt(i))) { i++; continue; }
+            int start = i;
+            while (i < target.length() && !separator(target.charAt(i))) i++;
+            int length = i - start;
+            if (length >= query.length() && target.startsWith(query, start))
                 return new Result(true, 0, maxDistance);
-            }
-
-            // Check fuzzy match on word
-            int dist = levenshteinDistance(query, word, maxDistance);
-            if (dist <= maxDistance && dist < bestDistance) {
-                bestDistance = dist;
-                if (bestDistance == 0) break;
-            }
+            if (Math.abs(length - query.length()) > maxDistance) continue;
+            int distance = levenshteinDistance(query, target.substring(start, i), maxDistance);
+            if (distance <= maxDistance && distance < bestDistance) bestDistance = distance;
         }
 
         return new Result(bestDistance <= maxDistance, bestDistance == Integer.MAX_VALUE ? query.length() : bestDistance, maxDistance);
+    }
+
+    private static boolean separator(char c) {
+        return c == ' ' || (c >= '\t' && c <= '\r');
     }
 
     /**
