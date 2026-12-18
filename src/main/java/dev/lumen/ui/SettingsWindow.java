@@ -390,8 +390,15 @@ public final class SettingsWindow {
         exclField.setPrefWidth(400);
         exclField.setMaxWidth(400);
 
+        CheckBox diskSearch = new CheckBox("Search beyond these folders with Everything or Windows Search");
+        diskSearch.setSelected(config.diskSearch);
+        diskSearch.setWrapText(true);
+        diskSearch.setOnAction(event -> config.diskSearch = diskSearch.isSelected());
+        Label diskHint = new Label("Includes indexed file contents on Windows Search. Restart Lumen to apply.");
+        diskHint.setWrapText(true);
+        diskHint.getStyleClass().add("hint");
         vbox.getChildren().addAll(enableAi, backendLabel, backendBox, status, testRow,
-                aiHint, rootsLabel, rootsField, exclLabel, exclField);
+                aiHint, rootsLabel, rootsField, exclLabel, exclField, diskSearch, diskHint);
 
         return new TitledPane("Search", vbox);
     }

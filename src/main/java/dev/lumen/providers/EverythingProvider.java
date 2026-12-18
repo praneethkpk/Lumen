@@ -4,20 +4,12 @@ import com.sun.jna.Library;
 import com.sun.jna.Native;
 import com.sun.jna.WString;
 import dev.lumen.config.Config;
-import dev.lumen.core.FuzzyMatcher;
 import dev.lumen.core.Hit;
-import dev.lumen.core.IndexEntry;
-import dev.lumen.core.IndexItem;
-import dev.lumen.core.ItemKind;
 import dev.lumen.core.SearchQuery;
-import dev.lumen.core.SearchText;
 import dev.lumen.core.UsageStore;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Full-disk name search through the Everything SDK, when Everything is installed and its
@@ -29,10 +21,6 @@ import java.util.Locale;
  * still win when both match.
  */
 public final class EverythingProvider implements Provider {
-
-    /** Slightly below the local index's base so local roots win exact ties. */
-    private static final int FULL_DISK_PENALTY = 50;
-    private static final int FILTER_ONLY_BASE = 100;
 
     private final Config config;
     private final UsageStore usage;
@@ -72,7 +60,7 @@ public final class EverythingProvider implements Provider {
     }
 
     @Override
-    public long timeoutMillis() { return 500; }
+    public long timeoutMillis() { return 40; }
 
     // Native calls can outlive an interrupted Future. Serialize SDK state across requests.
     private static final java.util.concurrent.locks.ReentrantLock nativeLock =
@@ -94,7 +82,7 @@ public final class EverythingProvider implements Provider {
     }
 
     private List<Hit> nativeSearch(SearchQuery query) {
-        if (query.isEmpty() || query.recentHours() != null) {
+        if (query.tokens().isEmpty() || query.recentHours() != null) {
             return List.of();
         }
 
@@ -116,20 +104,21 @@ public final class EverythingProvider implements Provider {
         lib.Everything_SetMax(Math.min(config.maxResults * 2, 200));
         lib.Everything_SetOffset(0);
 
-        String search = query.tokens().isEmpty() ? query.raw().trim() : String.join(" ", query.tokens());
+        String search = String.join(" ", query.tokens().stream()
+                .map(t -> "\"" + t.replace("\"", "") + "\"").toList());
         lib.Everything_SetSearchW(new WString(search));
         if (!lib.Everything_QueryW(true)) {
             return List.of();
         }
 
-        String preference = usage == null ? null : usage.preferred(query.normalized());
+
         int count = lib.Everything_GetNumResults();
         char[] buffer = new char[32768];
         List<Hit> hits = new ArrayList<>(Math.min(count, config.maxResults));
         for (int i = 0; i < count && hits.size() < config.maxResults * 2; i++) {
             if (Thread.currentThread().isInterrupted()) return List.of();
             int length = lib.Everything_GetResultFullPathNameW(i, buffer, buffer.length);
-            if (length <= 0) {
+            if (length <= 0 || length >= buffer.length) {
                 continue;
             }
             String path = new String(buffer, 0, length);
@@ -137,46 +126,9 @@ public final class EverythingProvider implements Provider {
                 continue;
             }
 
-            Path p = Path.of(path);
-            String fileName = p.getFileName() == null ? path : p.getFileName().toString();
-            String parent = p.getParent() == null ? "" : p.getParent().toString();
-            boolean directory = Files.isDirectory(p);
-            IndexItem item = directory
-                    ? IndexItem.folder(fileName, path, parent)
-                    : IndexItem.file(fileName, path, parent);
-
-            IndexEntry entry = IndexEntry.of(item);
-            if (!query.accepts(entry)) {
-                continue;
-            }
-
-            List<String> tokens = query.tokens();
-            int total = tokens.isEmpty() ? FILTER_ONLY_BASE : 0;
-            boolean matchedAll = true;
-            String nameLower = entry.nameLower();
-            String acronym = entry.nameAcronym();
-            String pathLower = entry.pathLower();
-            for (String token : tokens) {
-                int best = FuzzyMatcher.scoreToken(token, nameLower, acronym, pathLower);
-                if (best < 0) {
-                    matchedAll = false;
-                    break;
-                }
-                total += best;
-            }
-            if (!matchedAll) {
-                continue;
-            }
-
-            total -= FULL_DISK_PENALTY;
-            total += usage == null ? 0 : usage.boostNormalized(pathLower);
-            if (pathLower.equals(preference)) total += 500;
-            if (item.kind() == ItemKind.APP) {
-                total += 12;
-            }
-            hits.add(new Hit(item, total));
+            Hit hit = DiskProvider.score(config, usage, query, path, lib.Everything_IsFolderResult(i), false);
+            if (hit != null) hits.add(hit);
         }
-
         return hits;
     }
 
@@ -198,6 +150,8 @@ public final class EverythingProvider implements Provider {
         boolean Everything_QueryW(boolean bWait);
 
         int Everything_GetNumResults();
+
+        boolean Everything_IsFolderResult(int index);
 
         int Everything_GetResultFullPathNameW(int dwIndex, char[] wBuf, int nBufLength);
 

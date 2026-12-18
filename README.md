@@ -146,9 +146,10 @@ hotkey instead.
 ### Integrations
 
 - **Web search** — anything else offers "Search the web for …" as the last row.
-- **Full-disk search** — when [Everything](https://www.voidtools.com/) is installed and its
-  service is running, Lumen queries it for disk-wide name search; results rank slightly below
-  your configured roots on ties. Without Everything, search covers the folders under `roots`.
+- **Search beyond configured folders** — Lumen prefers the Everything SDK for names,
+  then tries Windows Search for indexed names and content. Local results appear independently.
+  Disable this under Settings → Search and restart to restrict file results to configured roots.
+  See [Phase 3 setup, coverage and measurements](docs/PHASE3.md).
 
 ## Query syntax
 
@@ -333,7 +334,7 @@ Planned, in priority order — see [docs/ROADMAP.md](docs/ROADMAP.md) for target
 criteria and effort estimates:
 
 - [ ] Ranking evaluation dataset instead of tuning by intuition (P1)
-- [ ] Full-disk search via the Everything SDK, then Windows Search (P1)
+- [x] Everything SDK and Windows Search integration (P1)
 - [x] jlink runtime + AppCDS: smaller install, faster cold start (P1)
 - [ ] UWP/Store apps, actions menu, launch feedback (P1)
 - [ ] Settings UI with live hotkey capture (P1)

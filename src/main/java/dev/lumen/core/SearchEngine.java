@@ -70,7 +70,11 @@ public final class SearchEngine {
         int length = query.normalized().length();
         List<Provider> eligible = new ArrayList<>();
         for (Provider p : providers) {
-            if (p.explicitOnly() || (route != null && p != route.provider())) continue;
+            boolean diskScope = p instanceof dev.lumen.providers.DiskProvider && route != null
+                    && route.provider() instanceof dev.lumen.providers.IndexProvider
+                    && query.recentHours() == null
+                    && (query.kinds().contains(ItemKind.FILE) || query.kinds().contains(ItemKind.FOLDER));
+            if (p.explicitOnly() || (route != null && p != route.provider() && !diskScope)) continue;
             if (query.tokens().isEmpty() || length >= p.minQueryLength()) eligible.add(p);
         }
         return new Plan(query, List.copyOf(eligible));

@@ -1,0 +1,107 @@
+package dev.lumen.providers;
+
+import dev.lumen.config.Config;
+import dev.lumen.core.*;
+
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.*;
+
+/** A single native operation may outlive cancellation. Never accumulate a backlog of keystrokes. */
+public final class DiskProvider implements Provider, AutoCloseable {
+    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(1), Thread.ofPlatform().daemon().name("lumen-disk").factory());
+    private final WindowsCatalog catalog;
+    private volatile Provider source;
+
+    public DiskProvider(Config config, UsageStore usage) {
+        catalog = new WindowsCatalog(config, usage);
+        worker.execute(() -> {
+            if (EverythingProvider.isAvailable()) {
+                source = new EverythingProvider(config, usage);
+                return;
+            }
+            System.err.println("[disk] Everything unavailable. Trying Windows Search.");
+            if (catalog.open()) source = catalog;
+            else System.err.println("[disk] Windows Search unavailable. Using configured roots.");
+        });
+    }
+
+    DiskProvider(Provider testSource) {
+        catalog = null;
+        source = testSource;
+    }
+
+    public String id() { return "disk"; }
+    public int order() { return 20; }
+    public int minQueryLength() { return 2; }
+    public long timeoutMillis() { return 40; }
+    public List<Hit> search(String raw) { return search(SearchQuery.parse(raw)); }
+
+    public List<Hit> search(SearchQuery query) {
+        Provider backend = source;
+        if (backend == null || query.normalized().length() < 2 || query.recentHours() != null
+                || (!query.kinds().isEmpty() && !query.kinds().contains(ItemKind.FILE)
+                    && !query.kinds().contains(ItemKind.FOLDER))) return List.of();
+        Future<List<Hit>> job;
+        try {
+            job = worker.submit(() -> backend.search(query));
+        } catch (RejectedExecutionException busy) {
+            return List.of();
+        }
+        try {
+            return job.get(timeoutMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException ignored) {
+            // Keep local results. The external service may still be draining a reply.
+        } finally {
+            if (!job.isDone()) {
+                job.cancel(true);
+                worker.purge();
+            }
+        }
+        return List.of();
+    }
+
+    static Hit score(Config config, UsageStore usage, SearchQuery query, String raw,
+                     boolean folder, boolean contentMatch) {
+        Path path;
+        try {
+            path = Path.of(raw);
+        } catch (InvalidPathException ex) {
+            return null;
+        }
+        if (!path.isAbsolute() || path.toString().startsWith("\\\\") || path.getParent() == null) return null;
+        for (Path part : folder ? path : path.getParent()) {
+            String name = part.toString();
+            if (config.excludedDirs.stream().anyMatch(name::equalsIgnoreCase)) return null;
+        }
+        String name = path.getFileName().toString();
+        String parent = path.getParent().toString();
+        IndexItem item = folder ? IndexItem.folder(name, raw, parent) : IndexItem.file(name, raw, parent);
+        IndexEntry entry = IndexEntry.of(item);
+        if (!query.accepts(entry)) return null;
+        int total = -50;
+        for (String token : query.tokens()) {
+            int score = FuzzyMatcher.scoreToken(token, entry.nameLower(), entry.nameAcronym(), entry.pathLower());
+            if (score < 0) {
+                if (!contentMatch || folder) return null;
+                total = 1;
+                break;
+            }
+            total += score;
+        }
+        if (usage != null) {
+            total += usage.boostNormalized(entry.pathLower());
+            if (entry.pathLower().equals(usage.preferred(query.normalized()))) total += 500;
+        }
+        return new Hit(item, total);
+    }
+
+    public void close() {
+        worker.shutdownNow();
+        if (catalog != null) catalog.close();
+    }
+}

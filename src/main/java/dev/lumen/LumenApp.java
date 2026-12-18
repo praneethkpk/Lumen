@@ -14,7 +14,7 @@ import dev.lumen.platform.TrayManager;
 import dev.lumen.providers.CalculatorProvider;
 import dev.lumen.providers.ClipboardProvider;
 import dev.lumen.providers.CommandProvider;
-import dev.lumen.providers.EverythingProvider;
+import dev.lumen.providers.DiskProvider;
 import dev.lumen.providers.IndexProvider;
 import dev.lumen.providers.Provider;
 import dev.lumen.providers.TerminalProvider;
@@ -46,6 +46,7 @@ import java.util.List;
 public final class LumenApp extends Application {
 
     private Config config;
+    private DiskProvider disk;
     private ClipboardProvider clipboardProvider;
     private FreeLLMProvider aiProvider;
     private IndexStore index;
@@ -77,8 +78,9 @@ public final class LumenApp extends Application {
         providers.add(clipboardProvider);
         providers.add(new CommandProvider(config));
         providers.add(new TerminalProvider());
-        if (EverythingProvider.isAvailable()) {
-            providers.add(new EverythingProvider(config, usage));
+        if (config.diskSearch) {
+            disk = new DiskProvider(config, usage);
+            providers.add(disk);
         }
         aiProvider = new FreeLLMProvider(config);
         providers.add(aiProvider);
@@ -268,6 +270,7 @@ public final class LumenApp extends Application {
 
     private void stopProviders() {
         if (overlay != null) overlay.shutdown();
+        if (disk != null) disk.close();
         if (clipboardProvider != null) clipboardProvider.shutdown();
         if (aiProvider != null) aiProvider.shutdown();
     }

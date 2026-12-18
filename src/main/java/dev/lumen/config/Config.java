@@ -22,6 +22,9 @@ public final class Config {
     /** Folders that are scanned for files and applications. */
     public List<String> roots = defaultRoots();
 
+    /** Allow external local indexes in addition to configured roots. Restart to change. */
+    public boolean diskSearch = true;
+
     /** Directory names that are never scanned (compared case-insensitively, per segment). */
     public List<String> excludedDirs = List.of(
             "node_modules", ".git", ".svn", "target", ".venv", "venv",
