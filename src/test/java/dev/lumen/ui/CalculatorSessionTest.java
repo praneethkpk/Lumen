@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
-class PhaseSixTest {
+class CalculatorSessionTest {
     private final Config config = new Config();
     private final CalculatorProvider calc = new CalculatorProvider();
     private final SearchEngine engine = new SearchEngine(List.of(calc, new WebSearchProvider(config),

@@ -1,77 +1,37 @@
-# Lumen Desktop for Windows 11 x64
+# Install Lumen on Windows 11 x64
 
-Lumen bundles Java. You do not need a separate runtime, a login or administrator access.
+Lumen 0.2.0-beta.2 includes Java. You only need one of the downloads below. If you already use Lumen, quit it from the tray before upgrading.
 
-## Current release · v0.1.0
+**Unsigned beta.** Windows may display a SmartScreen warning or identify the publisher as unknown. Keep Windows protections enabled. If your PC blocks the download or requires a trusted signature, wait for a signed release.
 
-1. [Download the Windows x64 ZIP](https://github.com/praneethkpk/Lumen/releases/download/v0.1.0/lumen-0.1.0-windows-x64.zip). Choose the Windows asset, not GitHub’s source archive.
-2. In File Explorer, right-click the ZIP and choose **Extract All**. Pick a folder you want to keep.
-3. Open the extracted **Lumen** folder and double-click **Lumen.exe**. Keep the app and runtime folders beside it. Press **Alt+Space** and try typing `notepad`.
-4. For easier access, right-click **Lumen.exe** and select **Pin to Start**. If the shortcut is busy, check the tray icon for the active shortcut.
+## ZIP · no setup required
 
-The existing ZIP is unsigned. Respect Windows security warnings. If your device requires signed apps, wait for a signed release. To check download integrity in PowerShell from the download folder, run
+1. [Download the Windows ZIP](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.2/lumen-0.2.0-beta.2-windows-x64.zip). Avoid the GitHub source code archives.
+2. Right-click the ZIP, choose **Extract All** and select a folder you want to keep.
+3. Open the extracted **Lumen** folder and run **Lumen.exe**. Keep the app and runtime folders alongside it.
+4. Press **Alt+Space** and try `notepad`. If the shortcut is busy, check the tray icon for the active combination. You can pin **Lumen.exe** to Start.
 
-```powershell
-Get-FileHash .\lumen-0.1.0-windows-x64.zip -Algorithm SHA256
-```
+## MSI · Start menu and uninstaller
 
-The expected SHA-256 is `4e65dcdd62206a5560eb1a75ced9ea3d94f06d364829e259240e9065a84dc533`.
-For this ZIP, update manually by quitting from the tray and extracting a new release into a fresh folder. To uninstall, quit and remove the extracted folder.
+[Download the Windows installer](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.2/lumen-0.2.0-beta.2-windows-x64.msi). Open it, review the license and select **Install**. Launch **Lumen Desktop** from Start. The installer uses `%LOCALAPPDATA%\LumenDesktop` for your Windows account.
 
-### Optional scripted install
+## Verify your download
 
-If you already cloned this repository, review [install.ps1](install.ps1) and run this command from the project folder in PowerShell 7. It checks GitHub’s asset digest, installs v0.1.0 under your Windows account and creates shortcuts. Leave out `-NoAutostart` only if you want Lumen to start at login.
+From PowerShell in the download folder, run the command for your file. Compare the entire SHA-256 with the linked checksum. A matching hash checks file integrity and does not authenticate the publisher.
 
-```powershell
-.\install.ps1 -Version 0.1.0 -NoAutostart
-```
+- [ZIP checksum](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.2/lumen-0.2.0-beta.2-windows-x64.zip.sha256) · `Get-FileHash .\lumen-0.2.0-beta.2-windows-x64.zip`
+- [MSI checksum](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.2/lumen-0.2.0-beta.2-windows-x64.msi.sha256) · `Get-FileHash .\lumen-0.2.0-beta.2-windows-x64.msi`
 
-## Beta installation · when a signed MSI is available
+## Upgrade or remove
 
-Version **0.2.0-beta.2** is a development candidate. The instructions below apply to the beta. Check [GitHub Releases](https://github.com/praneethkpk/Lumen/releases) for availability.
+Use **Settings → Advanced → Check for updates** or visit [Releases](https://github.com/praneethkpk/Lumen/releases). This beta requires manual downloads. Quit Lumen before replacing or removing it.
 
-1. Download the Windows x64 MSI and matching `.sha256` file from the same release.
-2. For public releases, check the installer’s Digital Signatures tab and compare the hash
-   using `Get-FileHash .\lumen-0.2.0-beta.2-windows-x64.msi`. Use the filename for your tag.
-   The local test package is unsigned. Do not bypass Windows security warnings.
-3. Quit older Lumen processes via the tray. Run the installer, review the license and
-   select Install. Open **Lumen Desktop** from Start. Press **Alt+Space**.
-4. Set launch at login in Settings. Clipboard recording and content indexing are optional.
+- **ZIP** — Extract each new release to a fresh folder. Update pinned shortcuts. To uninstall, turn off launch at login, quit and delete the extracted folder.
+- **MSI** — Run the newer MSI to upgrade. To uninstall, use **Settings → Apps → Installed apps → Lumen Desktop**.
+- **Switching from ZIP to MSI** — Disable launch at login in the older app first. After installation, remove old shortcuts and re-enable login launch if desired.
 
-The MSI manages `%LOCALAPPDATA%\LumenDesktop`. Settings and history stay under
-`%LOCALAPPDATA%\Lumen`. If switching from the old script installation, first turn off
-its launch-at-login option and quit it. After confirming the new one works, remove only
-the old program folder `%LOCALAPPDATA%\Programs\Lumen` and obsolete Lumen shortcuts.
-Keep your data folder. Do not run both installations at once.
+Settings, indexes and history are stored separately in `%LOCALAPPDATA%\Lumen`. Keep this folder to preserve your data. Delete it only if you intend to erase your data after uninstalling.
 
-## ZIP option
+## Need help?
 
-Verify the ZIP using its matching checksum. Extract the entire archive to a new folder and
-open `Lumen\Lumen.exe`. The ZIP uses the same per-user data folder and does not register
-an uninstaller. To update, quit and extract the replacement into a fresh folder.
-
-## Updates
-
-In **Settings → Advanced**, choose Stable or Stable and beta, then Check for updates.
-Beta builds include both channels by default. Checking on startup is optional and limited
-to once per day after a successful check. GitHub receives the request and app version.
-No search text, indexed files or clipboard data is sent by the updater.
-
-In signed MSI builds, confirm the download to verify the release, quit and start
-Windows Installer. Open Lumen Desktop from Start after setup. If setup does not open,
-relaunch your current version and use the official releases page. ZIP and unsigned
-test builds use manual installation. Upgrades preserve user data.
-
-## Remove
-
-Quit Lumen from the tray. For an MSI install, open **Settings → Apps → Installed apps**,
-select **Lumen Desktop** and uninstall. For the ZIP, turn off launch at login before
-quitting and delete the extracted program folder. To erase settings, local indexes and
-saved history too, explicitly delete `%LOCALAPPDATA%\Lumen` after uninstalling.
-
-## Report a problem
-
-Use **Settings → Advanced → Copy diagnostics**. Review the copied text and include it
-with steps to reproduce in a [GitHub issue](https://github.com/praneethkpk/Lumen/issues).
-This copies version, index count and heap information. It does not upload anything.
-Avoid posting your settings, logs, private filenames or clipboard history.
+[Report a problem](https://github.com/praneethkpk/Lumen/issues/new?template=beta.yml) with your Windows version, installation method and steps to reproduce. Review any text from **Settings → Advanced → Copy diagnostics** before posting. Keep private filenames, clipboard contents and credentials out of public reports.

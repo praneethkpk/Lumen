@@ -5,7 +5,7 @@ import java.lang.management.ManagementFactory;
 import java.nio.file.*;
 import java.util.*;
 
-/** Run unmodified against either phase's compiled classes. Interleave queries to avoid hot-key bias. */
+/** Run unmodified against either build's compiled classes. Interleave queries to avoid hot-key bias. */
 public final class SearchComparison {
     // More than one cache capacity between identical inputs.
     static final List<String> QUERIES = Boolean.getBoolean("distinct")

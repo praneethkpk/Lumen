@@ -10,7 +10,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
-class PhaseEightTest {
+class ClipboardStorageTest {
     @TempDir Path dir;
     Config config = new Config();
     UsageStore usage;

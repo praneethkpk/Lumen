@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class IndexWatcherPhaseFiveTest {
+class IndexWatcherRootsTest {
     @Test void simultaneousChangesKeepTheirOwnRoot(@TempDir Path dir) throws Exception {
         var left = Files.createDirectory(dir.resolve("first"));
         var right = Files.createDirectory(dir.resolve("second"));

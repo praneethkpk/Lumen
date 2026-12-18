@@ -115,7 +115,7 @@ public final class ClipboardProvider implements Provider {
                 if (writeSnapshot(snapshot())) Files.deleteIfExists(legacy);
                 return;
             }
-            // Phase 8 replaced rows on pin changes. Rowid is not copy time.
+            // Older builds replaced rows on pin changes. Rowid is not copy time.
             entries.sort(Comparator.comparingLong(Entry::created).reversed());
             if (!restoreFailed && stored.size() != entries.size()) writeSnapshot(snapshot());
         } catch (Exception ex) {

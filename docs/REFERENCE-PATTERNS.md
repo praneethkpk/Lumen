@@ -46,9 +46,7 @@ out, so future changes don't re-litigate the same decisions.
 | Room, SharedPreferences, encrypted preferences | Desktop persistence is JSON today and SQLite later. DPAPI will handle secrets when clipboard history lands. |
 | Android permission model | Not applicable. Windows capabilities are handled by the platform layer (JNA/Win32). |
 | Standard/F-Droid flavors and Glance widgets | Distribution model is a Windows app image/MSI, not an APK. |
-| 30-engine web-search registry | Our web fallback is one configurable URL. A bang registry is planned in Phase 6; copy the registry shape then, not now. |
 | Section-by-section handlers | Our `Provider` interface already is that boundary. |
-| AI provider fleet | Phase 9; a local/OpenAI-compatible endpoint is the planned shape. |
 | 800-line hard limit | Adopted as a review guideline in `verify.ps1`, not as a build-breaking rule for this codebase yet. |
 
 ## Measured effect
@@ -75,18 +73,3 @@ The first uncached version of the ladder was 46 ms p50 on `c`; caching the acron
 per-character scans with `indexOf`, skipping path matching for one-character tokens, and
 skipping equal-scoring candidates before the usage lookup brought it back under the previous
 latency. This is the reason the hot path looks the way it does.
-
-## What to borrow next
-
-| Roadmap phase | Pattern to reuse |
-| --- | --- |
-| Phase 2 — search quality | Build the labeled query set and nDCG harness in the shape of quick-search's snapshot/policy tests; add a real two-pass fuzzy budget if full-disk search lands. |
-| Phase 4 — launcher depth | `AppIconManager`'s bounded LRU, per-item cache invalidation, and explicit "clear memory" vs "invalidate" semantics. |
-| Phase 5 — settings and UX | `AppSettingsRepository` as a searchable settings catalog: every setting should be findable from the launcher itself. `SearchSectionRegistry` becomes worth copying once providers grow. |
-| Phase 5 — history | `SearchHistoryPreferences`: recent queries and recently opened results are separate lists with separate actions. |
-| Phase 10 — distribution | `scripts/verify.sh` + `AGENTS.md` guardrails: one command that proves the build, tests and packaging are healthy. |
-
-## License note
-
-quick-search is MIT-licensed. We adapted ideas and algorithms, not source files. If a future
-change copies a substantial block of code, keep the MIT notice with it.

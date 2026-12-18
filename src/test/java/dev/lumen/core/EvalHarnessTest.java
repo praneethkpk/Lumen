@@ -41,7 +41,7 @@ class EvalHarnessTest {
         assertTrue(results.failures() == 0,
                 "expected 0 failures but got " + results.failures());
 
-        // Quality targets from the roadmap.
+        // Ranking quality targets.
         assertTrue(results.ndcg() >= EvalResults.NDCG_TARGET,
                 "nDCG@10 " + String.format("%.4f", results.ndcg())
                         + " < target " + EvalResults.NDCG_TARGET);

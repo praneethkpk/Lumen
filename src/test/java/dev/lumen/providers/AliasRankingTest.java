@@ -9,7 +9,7 @@ import java.nio.file.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-class PhaseFourTest {
+class AliasRankingTest {
     @TempDir Path dir;
 
     @Test void resolvesAliasesAndPreservesLiteralArguments() throws Exception {

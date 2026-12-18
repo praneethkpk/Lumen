@@ -32,7 +32,6 @@ is 1500 ms. Timing out releases the coordinator even when an underlying Windows 
 be interrupted. Explicit AI results use a separate backend timeout after returning a placeholder.
 `SearchEngine.search` remains synchronous for tests and offline comparisons.
 
-See [Phase 1 measurements](PHASE1.md) for the benchmark methodology and limitations.
 
 Three details make the scan cheap:
 

@@ -11,7 +11,7 @@ import java.nio.file.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-class PhaseFiveTest {
+class PreferenceImportTest {
     @TempDir Path dir;
 
     @Test void preferencesRoundTripWithoutCredentialsOrExecutionSettings() throws Exception {

@@ -1,4 +1,4 @@
-# Lumen guide for the development build
+# Lumen beta guide
 
 [Download and install](../INSTALL.md) · [Project overview](../README.md)
 
@@ -11,7 +11,6 @@ opens actions, including pinning local items for quick access.
 Open Settings with Ctrl+, and choose Appearance for Dark, Light, System or High contrast.
 In compact mode, type to search or press Down to browse pinned and recent items.
 Press Ctrl+P for preview, F5 to rebuild the index, or ? in an empty bar for shortcuts.
-See the [settings guide and Phase 5 memory and speed comparison](PHASE5.md).
 
 ## Commands and privacy
 
@@ -28,7 +27,6 @@ See the [settings guide and Phase 5 memory and speed comparison](PHASE5.md).
   `clip invoice` or `clip image`. Use **Ctrl+K** to pin or unpin an entry and **Enter**
   to replace the Windows clipboard and paste into the previous window.
   Pause capture from the tray before copying secrets. Apps can omit privacy markers.
-  See [Phase 8](PHASE8.md) for storage limits and performance measurements.
   Switching recording off does not delete existing files. Clear Lumen clipboard history removes
   encrypted and legacy plaintext history from the Lumen data directory without clearing Windows' clipboard.
 - Upgrading from settings without a privacy version resets these opt-ins once. Save your
@@ -70,7 +68,7 @@ hotkey instead.
 - **Reuse open apps** — Enter checks for an existing window by executable path for
   desktop executables and resolved Start Menu shortcuts without arguments.
 - **Personal aliases** — define app names or commands with argument lists and working
-  folders in `%LOCALAPPDATA%\Lumen\aliases.json`. See the [Phase 4 guide](PHASE4.md).
+  folders in `%LOCALAPPDATA%\Lumen\aliases.json`.
 - **Pin to top** — pin a result from the action sheet so it stays at the top of the list.
 - **Real shell icons** — Explorer's own icon for every app, file and folder, with a kind
   badge as the fallback.
@@ -89,7 +87,6 @@ hotkey instead.
 - **Search beyond configured folders** — Lumen prefers the Everything SDK for names,
   then tries Windows Search for indexed names and content. Local results appear independently.
   Disable this under Settings → Search and close settings to restrict file results to configured roots.
-  See [Phase 3 setup, coverage and measurements](PHASE3.md).
 
 ## Query syntax
 
@@ -117,9 +114,8 @@ alias every source runs and the best result wins.
 
 ## Search inside documents
 
-Phase 8.1 hides stale excerpts when the file size or modification time changes.
+Lumen hides stale excerpts when the file size or modification time changes.
 Run **Apply & scan** to index the revised text immediately on AC power.
-See the [Phase 8.1 Windows test report](PHASE8.1.md).
 
 Open **Settings → Index**, add the folders you want scanned, review extensions and exclusions,
 then choose **Apply & scan**. Content indexing starts off. Once enabled, matching documents
@@ -128,7 +124,6 @@ document text and press **Ctrl+P** to preview a match.
 
 Lumen stores extracted text locally without encryption. **Stop** keeps the database.
 **Delete index** removes indexed content and stops scanning. Your original files stay in place.
-See [Phase 7](PHASE7.md) for format limits, battery behavior and performance.
 
 ## More shortcuts
 
@@ -148,7 +143,6 @@ in your configuration, so keep secrets out of them.
 
 Press **Ctrl+K** on a file or folder for actions including creation, ZIP compression,
 opening a terminal and moving items to the Recycle Bin with confirmation.
-See [Phase 6 measurements and limitations](PHASE6.md) for the idle memory option.
 
 ## Configuration
 
@@ -204,14 +198,13 @@ selected result highlighted when late matches arrive and that result is still in
 
 Lumen remembers up to 256 query choices during the current session. The typed text stays
 in memory. Aggregate usage and pins still persist. Application searches tolerate common
-typos such as `chorme` and `notpad`. See the [Phase 1 measurements](PHASE1.md).
+typos such as `chorme` and `notpad`.
 
 ## Build a Windows package
 
 Run `./scripts/build-installer.ps1 -Zip -Installer` in PowerShell 7. This creates
 a per-user Windows Installer package, a standalone ZIP and SHA-256 files in `dist`.
-The build fetches a pinned WiX compiler. See the [beta checklist](PHASE8.2.md)
-for release signing, update verification and smoke tests.
+The build fetches a pinned WiX compiler.
 
 ## Project layout
 
@@ -243,6 +236,5 @@ scripts\verify.ps1 -Bench     # run the opt-in latency benchmark
 The script fails loudly and prints `VERIFY PASSED` only when everything is green.
 
 See [docs/ARCHITECTURE.md](ARCHITECTURE.md) for the design rationale,
-[docs/ROADMAP.md](ROADMAP.md) for the improvement plan, and
 [docs/REFERENCE-PATTERNS.md](REFERENCE-PATTERNS.md) for which patterns were borrowed from
 [quick-search](https://github.com/teja2495/quick-search) and why.

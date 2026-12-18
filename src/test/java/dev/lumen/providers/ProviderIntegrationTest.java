@@ -13,7 +13,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
-class PhaseZeroTest {
+class ProviderIntegrationTest {
     @TempDir Path dir;
     final Config config = new Config();
     private UsageStore usage;
