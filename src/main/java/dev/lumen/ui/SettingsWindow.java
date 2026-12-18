@@ -647,6 +647,40 @@ public final class SettingsWindow {
         }
         if (config.customCommands != null && !config.customCommands.isEmpty())
             vbox.getChildren().add(new Label("Legacy commands: " + String.join(", ", config.customCommands.keySet())));
+        ComboBox<String> snippet = new ComboBox<>();
+        snippet.setEditable(true);
+        snippet.setPromptText("Name");
+        snippet.getItems().addAll(config.snippets.keySet());
+        TextArea template = new TextArea();
+        template.setPrefRowCount(3);
+        template.setAccessibleText("Snippet template");
+        template.setPromptText("Use {date}, {clipboard} or {selection}");
+        snippet.setOnAction(e -> {
+            if (snippet.getValue() != null && config.snippets.containsKey(snippet.getValue()))
+                template.setText(config.snippets.get(snippet.getValue()));
+        });
+        Label notice = new Label("Type snip and a name to paste. Templates are stored locally as plain text.");
+        notice.setWrapText(true);
+        Button saveSnippet = button("Save snippet", () -> {
+            String name = snippet.getEditor().getText().strip();
+            if (name.isBlank() || template.getText().isBlank()) { notice.setText("Enter a name and text."); return; }
+            var values = new java.util.LinkedHashMap<>(config.snippets);
+            values.put(name, template.getText());
+            config.snippets = java.util.Map.copyOf(values);
+            if (!snippet.getItems().contains(name)) snippet.getItems().add(name);
+            notice.setText("Saved. Type snip " + name + " to paste.");
+        });
+        Button remove = button("Remove", () -> {
+            String name = snippet.getEditor().getText().strip();
+            var values = new java.util.LinkedHashMap<>(config.snippets);
+            if (values.remove(name) == null) return;
+            config.snippets = java.util.Map.copyOf(values);
+            snippet.getItems().remove(name);
+            template.clear();
+            notice.setText("Removed.");
+        });
+        vbox.getChildren().addAll(new Separator(), row("Snippets", snippet), notice, template,
+                new HBox(8, saveSnippet, remove));
         return new TitledPane("Commands", vbox);
     }
 
@@ -729,7 +763,7 @@ public final class SettingsWindow {
 
     private TitledPane buildProviders() {
         VBox box = new VBox(10);
-        for (String id : List.of("index", "aliases", "calculator", "commands", "terminal", "windows", "web")) {
+        for (String id : List.of("index", "aliases", "calculator", "commands", "terminal", "windows", "web", "tools")) {
             String label = switch (id) {
                 case "index" -> "Indexed apps and files";
                 case "terminal" -> "Terminals (term cmd or term powershell)";
@@ -794,7 +828,9 @@ public final class SettingsWindow {
     private TitledPane buildAdvanced() {
         Label status = new Label("Export excludes secrets, commands, AI and clipboard permissions.");
         status.setWrapText(true);
-        VBox box = new VBox(12, check("Log errors only", config.errorsOnly, v -> config.errorsOnly = v),
+        VBox box = new VBox(12, check("Release idle memory after 10 seconds (first search may take longer)",
+                config.releaseIdleMemory, v -> config.releaseIdleMemory = v),
+                check("Log errors only", config.errorsOnly, v -> config.errorsOnly = v),
                 button("Open log", () -> ShellLauncher.open(Config.dataDir().resolve("lumen.log").toString())),
                 status);
         for (String action : List.of("Export preferences", "Import preferences", "Reset preferences")) {

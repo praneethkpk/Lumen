@@ -21,6 +21,7 @@ final class ResultActions {
     interface Target {
 
         void open(IndexItem item);
+        default void fileAction(IndexItem item, String action) {}
 
         void openAsAdmin(IndexItem item);
 
@@ -30,6 +31,7 @@ final class ResultActions {
 
         /** Copies text and dismisses the overlay. */
         void copy(String text);
+        default void calculation(IndexItem item) { copy(item.path()); }
 
         /** Pastes text and dismisses the overlay. */
         void paste(String text);
@@ -95,6 +97,12 @@ final class ResultActions {
                                 }
                             }));
                 }
+                if (item.kind() != ItemKind.APP) {
+                    for (String action : List.of("Open terminal here", "New file", "New folder",
+                            "Compress to ZIP", "Move to Recycle Bin")) {
+                        actions.add(new ActionMenu.Action(action, "", () -> target.fileAction(item, action)));
+                    }
+                }
                 if (item.kind() == ItemKind.APP) {
                     if (!storeApp) actions.add(new ActionMenu.Action("Run with arguments", "",
                             () -> target.openWithArgs(item)));
@@ -109,13 +117,15 @@ final class ResultActions {
                         () -> target.copy(item.title())));
             }
             case CALC -> actions.add(new ActionMenu.Action("Copy result", "Enter",
-                    () -> target.copy(item.path())));
+                    () -> target.calculation(item)));
             case WEB -> actions.add(new ActionMenu.Action("Search the web", "Enter",
                     () -> target.open(item)));
             case CLIPBOARD -> actions.add(new ActionMenu.Action("Paste", "Enter",
                     () -> target.paste(item.path())));
             case COMMAND -> {
-                if (item.path().startsWith("custom:")) {
+                if (item.path().startsWith("snippet:")) {
+                    actions.add(new ActionMenu.Action("Paste snippet", "Enter", () -> target.runCommand(item.path())));
+                } else if (item.path().startsWith("custom:")) {
                     actions.add(new ActionMenu.Action("Run…", "Enter",
                             () -> target.runCustomCommand(item.title(), item.path().substring("custom:".length()))));
                 } else {

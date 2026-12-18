@@ -20,8 +20,8 @@ public record IndexEntry(
         String path = SearchText.normalize(item.path());
         return new IndexEntry(
                 item,
-                name,
-                path,
+                name.equals(item.title()) ? item.title() : name,
+                path.equals(item.path()) ? item.path() : path,
                 SearchText.acronym(name),
                 SearchText.pathDepth(path)
         );

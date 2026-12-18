@@ -86,7 +86,7 @@ public final class LumenApp extends Application {
         List<Provider> providers = new ArrayList<>();
         var aliases = new dev.lumen.providers.AliasProvider(Config.dataDir().resolve("aliases.json"));
         if (!aliases.empty()) providers.add(aliases);
-        providers.add(new CalculatorProvider());
+        providers.add(new CalculatorProvider(new dev.lumen.calc.Rates(Config.dataDir().resolve("ecb.xml"))));
         providers.add(new IndexProvider(index, usage, config));
         providers.add(new WindowProvider());
         clipboardProvider = new ClipboardProvider(config);
@@ -99,6 +99,7 @@ public final class LumenApp extends Application {
         }
         aiProvider = new FreeLLMProvider(config);
         providers.add(aiProvider);
+        providers.add(new dev.lumen.providers.ToolProvider(config));
         providers.add(new WebSearchProvider(config));
 
         // The hotkey goes live before anything expensive (AWT tray init is the slow one),
@@ -244,6 +245,7 @@ public final class LumenApp extends Application {
                             () -> Platform.runLater(overlay::refreshIfVisible),
                             () -> Platform.runLater(this::rebuild));
                     watcher.start();
+                    overlay.scheduleIdle();
                     overlay.refreshIfVisible();
                 });
             }
@@ -281,6 +283,7 @@ public final class LumenApp extends Application {
                     + (disk == null ? "Disabled" : disk.status()));
             settingsWindow.callbacks(this::rebuild, () -> {
                 settingsWindow = null;
+                overlay.scheduleIdle();
                 applySettings();
             });
             if (firstRun) settingsWindow.welcome();

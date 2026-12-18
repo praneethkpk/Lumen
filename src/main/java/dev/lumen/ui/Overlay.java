@@ -86,6 +86,7 @@ public final class Overlay {
     private static final int AWAY_TICKS_BEFORE_HIDE = 3;
 
     private final Stage stage;
+    private final SearchEngine engine;
     private final SearchCoordinator coordinator;
     private boolean pendingSearch;
     private Boolean pendingReveal;
@@ -137,6 +138,7 @@ public final class Overlay {
     public Overlay(Stage stage, SearchEngine engine, UsageStore usage, IntSupplier indexSize,
                    BooleanSupplier rebuilding, BooleanSupplier truncated, boolean hideOnFocusLoss) {
         this.stage = stage;
+        this.engine = engine;
         this.coordinator = new SearchCoordinator(engine, Platform::runLater);
         this.usage = usage;
         this.indexSize = indexSize;
@@ -145,6 +147,7 @@ public final class Overlay {
         preferences.hideOnFocusLoss = hideOnFocusLoss;
         this.launcher = new ResultLauncher(this::dismissForAction, this::show, this::showError,
                 Overlay::copyToClipboard);
+        launcher.acceptCalculation = engine::acceptCalculation;
         this.resultActions = new ResultActions(launcher, path -> engine.rememberOpen(query(), path), usage);
     }
 
@@ -154,6 +157,7 @@ public final class Overlay {
 
     public void configure(Config config, Runnable settingsAction) {
         this.preferences = config;
+        launcher.settings = config;
         this.settingsAction = settingsAction;
         if (root != null) updateAppearance();
     }
@@ -712,6 +716,10 @@ public final class Overlay {
         coordinator.submit(query(), update -> {
             pendingSearch = !update.complete();
             if (!list.getItems().equals(update.hits()) || update.complete()) applyResults(update.hits());
+            if (!stage.isShowing() && field.getText().isEmpty()) {
+                root.applyCss();
+                root.layout();
+            }
             if (pendingReveal != null && !update.hits().isEmpty()) {
                 boolean reveal = pendingReveal;
                 pendingReveal = null;
@@ -753,7 +761,39 @@ public final class Overlay {
         resize();
     }
 
+    private final PauseTransition idleDelay = new PauseTransition(Duration.seconds(10));
+    private volatile long activity;
+
+    public void scheduleIdle() {
+        if (stage.isShowing()) return;
+        long ticket = ++activity;
+        idleDelay.setOnFinished(event -> {
+            if (!preferences.releaseIdleMemory || activity != ticket || javafx.stage.Window.getWindows().stream().anyMatch(javafx.stage.Window::isShowing))
+                return;
+            if (rebuilding.getAsBoolean()) { scheduleIdle(); return; }
+            Thread.ofPlatform().daemon().name("lumen-idle").start(() -> {
+                if (activity != ticket) return;
+                System.gc();
+                if (activity != ticket) return;
+                dev.lumen.platform.IdleMemory.release();
+                if (activity == ticket) engine.warmLocal();
+                // Rebuild quick access while hidden. Never replay a previous query.
+                Platform.runLater(() -> {
+                    if (activity != ticket || stage.isShowing()) return;
+                    categories.selectToggle(categories.getToggles().getFirst());
+                    if (field.getText().isEmpty()) refresh(true);
+                    else field.clear();
+                    root.applyCss();
+                    root.layout();
+                });
+            });
+        });
+        idleDelay.playFromStart();
+    }
+
     public void shutdown() {
+        activity++;
+        idleDelay.stop();
         coordinator.close();
         preview.hide();
     }
@@ -798,6 +838,8 @@ public final class Overlay {
     }
 
     public void show() {
+        activity++;
+        idleDelay.stop();
         long traceStart = System.nanoTime();
         awayTicks = 0;
 
@@ -809,6 +851,7 @@ public final class Overlay {
             return;
         }
 
+        launcher.previous = dev.lumen.platform.DesktopActions.foreground();
         bounds = activeScreen().getVisualBounds();
         expanded = false;
         categories.selectToggle(categories.getToggles().getFirst());
@@ -856,6 +899,7 @@ public final class Overlay {
         foregroundPoll.stop();
         awayTicks = 0;
         stage.hide();
+        scheduleIdle();
         closeActions();
         clearError();
         preview.hide();

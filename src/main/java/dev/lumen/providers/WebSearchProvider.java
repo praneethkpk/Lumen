@@ -13,6 +13,11 @@ import java.util.List;
 /** Always-available fallback: search the web for whatever was typed. */
 public final class WebSearchProvider implements Provider {
 
+    public static final java.util.Map<String, String> SHORTCUTS = java.util.Map.of(
+            "yt", "https://www.youtube.com/results?search_query=%s",
+            "gh", "https://github.com/search?q=%s",
+            "so", "https://stackoverflow.com/search?q=%s",
+            "wiki", "https://en.wikipedia.org/wiki/Special:Search?search=%s");
     private final Config config;
 
     public WebSearchProvider(Config config) {
@@ -57,11 +62,11 @@ public final class WebSearchProvider implements Provider {
             return List.of();
         }
         String template = config.webSearchUrl;
-        if (q.startsWith("!")) {
+        if (q.startsWith("!") || q.startsWith("gh") || q.startsWith("so") || q.startsWith("yt") || q.startsWith("wiki")) {
             String[] parts = q.split("\\s+", 2);
-            if (config.bangs.containsKey(parts[0])) {
+            if (config.bangs.containsKey(parts[0]) || SHORTCUTS.containsKey(parts[0])) {
                 if (parts.length < 2) return List.of();
-                template = config.bangs.get(parts[0]);
+                template = config.bangs.getOrDefault(parts[0], SHORTCUTS.get(parts[0]));
                 if (!Config.validWebTemplate(template)) return List.of();
                 q = parts[1];
             }

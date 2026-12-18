@@ -1,0 +1,115 @@
+[
+  {
+    "name": "mute",
+    "description": "Mute or unmute audio",
+    "aliases": [
+      "volume",
+      "sound"
+    ],
+    "icon": "E74F",
+    "action": "mute",
+    "confirm": false
+  },
+  {
+    "name": "volume up",
+    "description": "Raise audio volume",
+    "aliases": [
+      "louder"
+    ],
+    "icon": "E995",
+    "action": "volume-up",
+    "confirm": false
+  },
+  {
+    "name": "volume down",
+    "description": "Lower audio volume",
+    "aliases": [
+      "quieter"
+    ],
+    "icon": "E994",
+    "action": "volume-down",
+    "confirm": false
+  },
+  {
+    "name": "minimize all",
+    "description": "Minimize all windows",
+    "aliases": [
+      "show desktop"
+    ],
+    "icon": "E73F",
+    "action": "minimize-all",
+    "confirm": false
+  },
+  {
+    "name": "tile left",
+    "description": "Snap previous window left",
+    "aliases": [
+      "snap left"
+    ],
+    "icon": "E76B",
+    "action": "tile-left",
+    "confirm": false
+  },
+  {
+    "name": "tile right",
+    "description": "Snap previous window right",
+    "aliases": [
+      "snap right"
+    ],
+    "icon": "E76C",
+    "action": "tile-right",
+    "confirm": false
+  },
+  {
+    "name": "next monitor",
+    "description": "Move previous window to next monitor",
+    "aliases": [
+      "display",
+      "screen"
+    ],
+    "icon": "E7F4",
+    "action": "next-monitor",
+    "confirm": false
+  },
+  {
+    "name": "wifi",
+    "description": "Toggle Wi-Fi radio",
+    "aliases": [
+      "wireless",
+      "wi-fi"
+    ],
+    "icon": "E701",
+    "action": "wifi",
+    "confirm": true
+  },
+  {
+    "name": "bluetooth",
+    "description": "Toggle Bluetooth radio",
+    "aliases": [
+      "bt"
+    ],
+    "icon": "E702",
+    "action": "bluetooth",
+    "confirm": true
+  },
+  {
+    "name": "dark mode",
+    "description": "Toggle Windows app color mode",
+    "aliases": [
+      "light theme"
+    ],
+    "icon": "E790",
+    "action": "dark-mode",
+    "confirm": true
+  },
+  {
+    "name": "night light",
+    "description": "Open Windows Night light controls",
+    "aliases": [
+      "blue light"
+    ],
+    "icon": "E706",
+    "action": "night-light",
+    "confirm": false
+  }
+]

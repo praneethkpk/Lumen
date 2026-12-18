@@ -93,7 +93,8 @@ class ResultActionsTest {
                 }).forItem(of(ItemKind.FILE));
 
         assertEquals(List.of("Open", "Open as administrator", "Show in folder",
-                "Copy path", "Copy name"), labels(actions));
+                "Copy path", "Copy name", "Open terminal here", "New file", "New folder",
+                "Compress to ZIP", "Move to Recycle Bin"), labels(actions));
     }
 
     @Test

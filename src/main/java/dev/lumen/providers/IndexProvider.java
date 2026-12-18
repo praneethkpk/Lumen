@@ -179,7 +179,12 @@ public final class IndexProvider implements Provider {
                 if (total <= threshold) continue;
                 top.add(new Hit(entry.item(), total));
                 if (top.size() > limit) top.poll();
-                if (top.size() == limit) threshold = top.element().score();
+                if (top.size() == limit) {
+                    threshold = top.element().score();
+                    // Once this block's best possible score is tied, later rows cannot enter top K.
+                    if (!block.hasApps() && !boosted && longest < block.shortest() && longest <= 64
+                            && ceiling - block.minDepth() <= threshold) break;
+                }
             }
         }
 

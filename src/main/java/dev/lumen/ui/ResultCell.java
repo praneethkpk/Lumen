@@ -101,10 +101,13 @@ public final class ResultCell extends ListCell<Hit> {
         super.updateItem(hit, empty);
 
         if (empty || hit == null) {
-            setGraphic(null);
+            // Keep the cell subtree attached so new queries do not repeat CSS setup.
+            root.setVisible(false);
+            setAccessibleText(null);
             return;
         }
 
+        root.setVisible(true);
         IndexItem item = hit.item();
         String raw = query.get().strip();
         String value = item.title();
@@ -155,7 +158,12 @@ public final class ResultCell extends ListCell<Hit> {
         icon.setImage(image);
         icon.setVisible(true);
         badgeGlyph.setVisible(false);
-        badge.getStyleClass().setAll("badge", "badge-icon");
+        badgeClass("badge-icon");
+    }
+
+    private void badgeClass(String name) {
+        var classes = badge.getStyleClass();
+        if (classes.size() != 2 || !name.equals(classes.get(1))) classes.setAll("badge", name);
     }
 
     private void showBadge(IndexItem item) {
@@ -167,8 +175,7 @@ public final class ResultCell extends ListCell<Hit> {
             default -> "-fx-font-family: 'Segoe MDL2 Assets'; -fx-font-size: 16px;";
         });
         badgeGlyph.setText(glyph(item));
-        badge.getStyleClass().setAll("badge",
-                "badge-" + item.kind().name().toLowerCase(Locale.ROOT));
+        badgeClass("badge-" + item.kind().name().toLowerCase(Locale.ROOT));
     }
 
     private static String glyph(IndexItem item) {
@@ -180,7 +187,10 @@ public final class ResultCell extends ListCell<Hit> {
             case WEB -> "\uE774";
             case WINDOW -> "\uE737";
             case CLIPBOARD -> "\uE77F";
-            case COMMAND -> "\uE756";
+            case COMMAND -> dev.lumen.providers.CommandProvider.find(item.path())
+                    .map(dev.lumen.providers.CommandProvider.Command::icon)
+                    .filter(code -> code.matches("[0-9A-F]{4}"))
+                    .map(code -> String.valueOf((char)Integer.parseInt(code, 16))).orElse("\uE756");
             case TERMINAL -> ">_";
             case AI -> "✦";
         };
@@ -193,7 +203,7 @@ public final class ResultCell extends ListCell<Hit> {
             case WEB -> "Search";
             case WINDOW -> "Switch";
             case CLIPBOARD -> "Paste";
-            case COMMAND -> "Run";
+            case COMMAND -> item.path().startsWith("snippet:") ? "Paste" : "Run";
             case TERMINAL -> "Open";
             case AI -> "Copy";
         };

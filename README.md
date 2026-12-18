@@ -180,6 +180,26 @@ never compete with the text match.
 A leading alias routes the query to one source and is stripped before matching. Without an
 alias every source runs and the best result wins.
 
+## Phase 6 shortcuts
+
+| Try | What happens |
+|---|---|
+| `x = 5`, then `x * 2` | Press Enter to save a session variable. Use `calc history` for recent calculations. |
+| `15% of 240`, `today + 45 days`, `3pm EST in IST`, `0xff in decimal` | Calculate percentages, dates, times or number bases. |
+| `100 usd to eur` | See the ECB rate date. Offline results use cached or bundled rates. |
+| `g`, `yt`, `gh`, `so`, `wiki` followed by text | Search your default engine, YouTube, GitHub, Stack Overflow or Wikipedia. |
+| `tools`, `json {"a":1}`, `regex [0-9]+ :: a42`, `uuid`, `color` | Discover developer tools, format JSON, match text, generate IDs or pick a color. |
+| `cmd volume`, `cmd tile` | Find system and window commands. Night light opens Windows Settings. |
+| `snip name` | Paste a template into the previously focused app. |
+
+Create snippets in Settings → Commands. Templates support `{date}`, `{clipboard}` and
+`{selection}`. Pasting replaces clipboard contents. Templates are stored as plain text
+in your configuration, so keep secrets out of them.
+
+Press **Ctrl+K** on a file or folder for actions including creation, ZIP compression,
+opening a terminal and moving items to the Recycle Bin with confirmation.
+See [Phase 6 measurements and limitations](docs/PHASE6.md) for the idle memory option.
+
 ## Configuration
 
 Settings live in `%LOCALAPPDATA%\Lumen\config.json` (created on first run):

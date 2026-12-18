@@ -48,10 +48,12 @@ public final class Config {
     public int opacityPercent = 100;
     public int rowHeight = 56;
     public boolean reduceMotion = false;
+    public boolean releaseIdleMemory = true;
     public boolean errorsOnly = false;
     public String language = "English";
     public java.util.Map<String, double[]> monitorPositions = new java.util.HashMap<>();
     public volatile java.util.Set<String> disabledProviders = java.util.Set.of();
+    public volatile java.util.Map<String,String> snippets = java.util.Map.of();
     public volatile java.util.Map<String,String> bangs = java.util.Map.of();
     public boolean compactMode = false;
 
@@ -217,6 +219,7 @@ public final class Config {
         if (theme == null || !List.of("Dark", "Light", "System", "High contrast").contains(theme)) theme = "Dark";
         if (monitorPositions == null) monitorPositions = new java.util.HashMap<>();
         if (disabledProviders == null) disabledProviders = java.util.Set.of();
+        if (snippets == null) snippets = java.util.Map.of();
         if (bangs == null) bangs = java.util.Map.of();
         if (!"Español".equals(language)) language = "English";
         overlayWidth = Math.clamp(overlayWidth, 640, 1100);
@@ -281,7 +284,7 @@ public final class Config {
     // Use a positive list so new credential and execution settings stay local by default.
     private static final List<String> PORTABLE = List.of("hotkey", "theme", "roots", "excludedDirs",
             "maxResults", "maxDepth", "diskSearch", "compactMode", "overlayWidth", "verticalPercent",
-            "rowHeight", "opacityPercent", "reduceMotion", "hideOnFocusLoss", "showOnStartup",
+            "rowHeight", "opacityPercent", "reduceMotion", "releaseIdleMemory", "hideOnFocusLoss", "showOnStartup",
             "disabledProviders", "webSearchUrl", "bangs", "errorsOnly", "language");
 
     public static boolean validWebTemplate(String template) {

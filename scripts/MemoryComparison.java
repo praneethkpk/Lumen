@@ -47,13 +47,17 @@ public class MemoryComparison {
                     root.layout();
                 });
             }
-            System.gc();
+            boolean idle = Boolean.getBoolean("idle");
+            if (idle) {
+                fx(overlay::hide);
+                Thread.sleep(15_000);
+            } else System.gc();
             Thread.sleep(800);
             var self = ProcessHandle.current();
             var ids = new ArrayList<String>();
             ids.add(Long.toString(self.pid()));
             self.descendants().forEach(child -> ids.add(Long.toString(child.pid())));
-            if (ids.size() < 2) throw new AssertionError("No catalog process");
+            if (!idle && ids.size() < 2) throw new AssertionError("No catalog process");
             String command = "$p=Get-Process -Id " + String.join(",", ids)
                     + "; $p | ForEach-Object { '{0} private {1:N1} MiB, working set {2:N1} MiB' -f "
                     + "$_.ProcessName,($_.PrivateMemorySize64/1MB),($_.WorkingSet64/1MB) };"
@@ -62,6 +66,24 @@ public class MemoryComparison {
                     + "(($p|Measure-Object WorkingSet64 -Sum).Sum/1MB)";
             if (new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command)
                     .inheritIO().start().waitFor() != 0) throw new AssertionError("Cannot read counters");
+            if (idle) {
+                var result = new java.util.concurrent.CompletableFuture<Long>();
+                fx(() -> {
+                    var scene = stage.getScene();
+                    long start = System.nanoTime();
+                    var list = (javafx.scene.control.ListView<?>) scene.lookup(".result-list");
+                    list.getSelectionModel().selectedItemProperty().addListener((o, before, after) -> {
+                        if (after != null) Platform.runLater(() -> {
+                            scene.getRoot().applyCss();
+                            scene.getRoot().layout();
+                            result.complete(System.nanoTime() - start);
+                        });
+                    });
+                    ((TextField)scene.lookup(".search-field")).setText("chrome");
+                });
+                System.out.printf("First local layout after idle %.2f ms%n",
+                        result.get(5, java.util.concurrent.TimeUnit.SECONDS) / 1e6);
+            }
         } finally {
             if (overlay != null) fx(overlay::shutdown);
             usage.shutdown();

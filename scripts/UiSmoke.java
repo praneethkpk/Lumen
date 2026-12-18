@@ -89,7 +89,7 @@ public final class UiSmoke {
                         IndexItem.file("Research notes and design references for the next release of the desktop application.txt",
                                 "C:\\Research\\notes.txt", "Documents  /  Research  /  Archive")));
                 var engine = new SearchEngine(List.of(new IndexProvider(store,usage,config),
-                        new WebSearchProvider(config),new CommandProvider(config)), config,usage);
+                        new WebSearchProvider(config),new CommandProvider(config),new CalculatorProvider(),new ToolProvider(config)), config,usage);
                 overlay = new Overlay(stage,engine,usage,() -> 12480,false);
                 overlay.configure(config, () -> {});
                 overlay.install();
@@ -167,6 +167,22 @@ public final class UiSmoke {
                 check(!list.getParent().isManaged(), "Compact hides list");
                 key(KeyCode.DOWN,false);
                 check(list.getParent().isManaged(), "Down expands list");
+                field.setText("calc 15% of 240");
+            });
+            awaitRows(1);
+            fx(() -> {
+                check(((Hit) list.getItems().getFirst()).item().path().equals("36"), "percentage");
+                field.setText("base64 Hello");
+            });
+            awaitRows(1);
+            fx(() -> {
+                check(((Hit) list.getItems().getFirst()).item().path().equals("SGVsbG8="), "developer tool");
+                field.setText("calc 100 usd to eur");
+            });
+            awaitRows(1);
+            fx(() -> {
+                check(((Hit) list.getItems().getFirst()).item().subtitle().contains("ECB"), "currency date");
+                render(stage.getScene(), "currency");
                 overlay.shutdown();
             });
         } finally {

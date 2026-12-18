@@ -37,7 +37,7 @@ public final class CommandProvider implements Provider {
     }
 
     private static List<Command> buildBuiltInCommands() {
-        return List.of(
+        var list = new ArrayList<>(List.of(
                 new Command("lock", "Lock workstation", "Win+L",
                         () -> Session.INSTANCE.LockWorkStation()),
                 new Command("sleep", "Put computer to sleep", "Sleep",
@@ -102,7 +102,21 @@ public final class CommandProvider implements Provider {
                         () -> ShellLauncher.open("shell:::{3080F90D-D7AD-11D9-BD98-0000947B0257}")),
                 new Command("clipboard", "Open Windows clipboard settings", "Clipboard",
                         () -> ShellLauncher.open("ms-settings:clipboard"))
-        );
+        ));
+        try (var in = CommandProvider.class.getResourceAsStream("/commands.json")) {
+            for (var spec : dev.lumen.util.Json.mapper().readTree(in)) {
+                String name = spec.required("name").asText();
+                String action = spec.required("action").asText();
+                var aliases = new ArrayList<String>();
+                spec.path("aliases").forEach(a -> aliases.add(a.asText()));
+                list.add(new Command(name, spec.required("description").asText(), String.join(" · ", aliases),
+                        () -> dev.lumen.platform.DesktopActions.run(action), spec.path("confirm").asBoolean(),
+                        spec.path("icon").asText(), action));
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            System.err.println("[commands] Could not load command registry");
+        }
+        return List.copyOf(list);
     }
 
     private interface Session extends com.sun.jna.win32.StdCallLibrary {
@@ -120,9 +134,13 @@ public final class CommandProvider implements Provider {
         int SHEmptyRecycleBinW(com.sun.jna.Pointer window, com.sun.jna.WString root, int flags);
     }
 
-    public record Command(String name, String description, String shortcut, BooleanSupplier action) {
+    public record Command(String name, String description, String shortcut, BooleanSupplier action,
+                          boolean confirm, String icon, String actionId) {
+        public Command(String name, String description, String shortcut, BooleanSupplier action) {
+            this(name, description, shortcut, action, false, "", name);
+        }
         public boolean requiresConfirmation() {
-            return switch (name) {
+            return confirm || switch (name) {
                 case "lock", "sleep", "hibernate", "restart", "shutdown", "signout", "recycle",
                         "flushdns", "admin", "psadmin", "hosts", "regedit" -> true;
                 default -> false;

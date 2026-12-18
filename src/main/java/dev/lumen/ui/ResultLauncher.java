@@ -3,6 +3,8 @@ package dev.lumen.ui;
 import dev.lumen.core.IndexItem;
 import dev.lumen.platform.ShellLauncher;
 import dev.lumen.platform.WindowFocus;
+import dev.lumen.platform.DesktopActions;
+import java.awt.event.KeyEvent;
 import dev.lumen.providers.CommandProvider;
 import dev.lumen.providers.TerminalProvider;
 
@@ -33,7 +35,14 @@ final class ResultLauncher implements ResultActions.Target {
 
     private static final Duration RELEASE_DELAY = Duration.millis(60);
 
+    java.util.function.Consumer<IndexItem> acceptCalculation = ignored -> {};
+    @Override public void calculation(IndexItem item) {
+        acceptCalculation.accept(item);
+        copy(item.path());
+    }
     dev.lumen.providers.AliasProvider aliases;
+    dev.lumen.config.Config settings;
+    long previous;
     private final Runnable hide;
     private final Runnable summon;
     private final Consumer<String> reportError;
@@ -54,6 +63,23 @@ final class ResultLauncher implements ResultActions.Target {
     }
 
     // ---- ResultActions.Target ------------------------------------------
+
+    @Override
+    public void fileAction(IndexItem item, String action) {
+        String name = "";
+        if (action.startsWith("New ")) {
+            hide.run();
+            var dialog = new TextInputDialog();
+            dialog.setHeaderText(action + " · Enter a name");
+            var result = dialog.showAndWait();
+            if (result.isEmpty()) { summon.run(); return; }
+            name = result.get().strip();
+        }
+        if (action.equals("Move to Recycle Bin") && !confirm(action + "?\n" + item.path())) return;
+        String value = name;
+        runInBackground(() -> dev.lumen.platform.FileActions.run(Path.of(item.path()),
+                item.kind() == dev.lumen.core.ItemKind.FOLDER, action, value), action + " failed. Check the name and permissions.");
+    }
 
     @Override
     public void open(IndexItem item) {
@@ -120,6 +146,25 @@ final class ResultLauncher implements ResultActions.Target {
 
     @Override
     public void runCommand(String commandName) {
+        if (commandName.startsWith("snippet:")) {
+            String template = settings == null ? null : settings.snippets.get(commandName.substring(8));
+            if (template == null || previous == 0) { reportError.accept("No snippet or destination window"); return; }
+            long destination = previous;
+            runInBackground(() -> pasteSnippet(destination, template), "Could not paste. Check the destination and selection.");
+            return;
+        }
+        if (commandName.equals("color-picker")) {
+            hide.run();
+            var picker = new javafx.scene.control.ColorPicker();
+            var dialog = new javafx.scene.control.Dialog<ButtonType>();
+            dialog.setHeaderText("Choose a color to copy as hex");
+            dialog.getDialogPane().setContent(picker);
+            dialog.getDialogPane().getButtonTypes().addAll(ButtonType.CANCEL, ButtonType.OK);
+            if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK)
+                clipboard.accept("#" + picker.getValue().toString().substring(2, 8).toUpperCase(java.util.Locale.ROOT));
+            else summon.run();
+            return;
+        }
         var alias = aliases == null ? null : aliases.command(commandName);
         if (alias != null) {
             if (!confirm(alias.path() + "\nArguments: " + alias.args()
@@ -139,7 +184,54 @@ final class ResultLauncher implements ResultActions.Target {
             reportError.accept("Unknown command");
             return;
         }
-        dispatch(command.get(), this::confirm, this::runInBackground);
+        var spec = command.get();
+        if (java.util.Set.of("tile-left", "tile-right", "next-monitor").contains(spec.actionId())) {
+            long destination = previous;
+            runInBackground(() -> DesktopActions.restore(destination) && spec.action().getAsBoolean(),
+                    "Could not move the previous window");
+            return;
+        }
+        dispatch(spec, this::confirm, this::runInBackground);
+    }
+
+    static String expand(String template, String current, String selected, java.time.LocalDate date) {
+        return java.util.regex.Pattern.compile("\\{(date|clipboard|selection)}").matcher(template).replaceAll(m ->
+                java.util.regex.Matcher.quoteReplacement(switch (m.group(1)) {
+                    case "date" -> date.toString();
+                    case "clipboard" -> current;
+                    default -> selected;
+                }));
+    }
+
+    private static String clipboardText() throws Exception {
+        var data = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+        return data.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.stringFlavor)
+                ? (String)data.getData(java.awt.datatransfer.DataFlavor.stringFlavor) : "";
+    }
+
+    private static boolean pasteSnippet(long destination, String template) {
+        try {
+            Thread.sleep(80);
+            if (!DesktopActions.restore(destination)) return false;
+            String current = template.contains("{clipboard}") ? clipboardText() : "";
+            String selection = "";
+            if (template.contains("{selection}")) {
+                int before = DesktopActions.clipboardVersion();
+                if (DesktopActions.foreground() != destination) return false;
+                DesktopActions.chord(KeyEvent.VK_CONTROL, KeyEvent.VK_C);
+                for (int i = 0; i < 30 && DesktopActions.clipboardVersion() == before; i++) Thread.sleep(15);
+                if (DesktopActions.clipboardVersion() == before) return false;
+                selection = clipboardText();
+                if (selection.isEmpty()) return false;
+            }
+            String text = expand(template, current, selection, java.time.LocalDate.now());
+            if (DesktopActions.foreground() != destination) return false;
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                    new java.awt.datatransfer.StringSelection(text), null);
+            if (DesktopActions.foreground() != destination) return false;
+            DesktopActions.chord(KeyEvent.VK_CONTROL, KeyEvent.VK_V);
+            return true;
+        } catch (Exception ex) { return false; }
     }
 
     static void dispatch(CommandProvider.Command spec, java.util.function.Predicate<String> confirm,

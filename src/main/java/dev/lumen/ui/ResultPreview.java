@@ -287,6 +287,7 @@ public final class ResultPreview {
 
     private String generateCalcPreview(IndexItem item) {
         StringBuilder sb = new StringBuilder();
+        if (item.subtitle().endsWith("Enter copies full output")) return item.path();
         sb.append("Calculator result\n\n");
         sb.append(item.title()).append("\n\n");
         sb.append("Press Enter to copy to clipboard");

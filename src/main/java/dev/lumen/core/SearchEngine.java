@@ -42,6 +42,24 @@ public final class SearchEngine {
         else usage.recordChoice(route == null ? raw : route.query().raw(), path);
     }
 
+    /** Touch just the local match/ranking path after OS page reclamation. */
+    public void warmLocal() {
+        for (Provider p : providers) {
+            if (!(p instanceof dev.lumen.providers.IndexProvider) || config.disabledProviders.contains(p.id())) continue;
+            var home = p.initial();
+            if (home.isEmpty()) return;
+            String title = home.getFirst().item().title();
+            if (title.isBlank()) return;
+            var plan = new Plan(SearchQuery.parse(title.substring(0, Math.min(3, title.length()))), List.of(p));
+            merge(plan, Map.of(p, run(plan, p)));
+        }
+    }
+
+    public void acceptCalculation(IndexItem item) {
+        for (Provider p : providers)
+            if (p instanceof dev.lumen.providers.CalculatorProvider calc) calc.accept(item);
+    }
+
     public void replaceAliases(dev.lumen.providers.AliasProvider aliases) {
         var updated = new ArrayList<>(providers);
         updated.removeIf(p -> p instanceof dev.lumen.providers.AliasProvider);
@@ -70,12 +88,18 @@ public final class SearchEngine {
         SearchQuery parsed = SearchQuery.parse(rawQuery);
         String[] parts = parsed.raw().strip().split("\\s+", 2);
         List<Provider> providers = this.providers;
-        if (parts[0].startsWith("!") && config.bangs.containsKey(parts[0])) {
+        if (parts.length == 2 && parts[0].equalsIgnoreCase("g"))
+            return new Plan(SearchQuery.parse(parts[1]), providers.stream().filter(p -> p.id().equals("web")
+                    && !config.disabledProviders.contains("web")).toList());
+        if ((parts[0].startsWith("!") && config.bangs.containsKey(parts[0]))
+                || (parts.length == 2 && dev.lumen.providers.WebSearchProvider.SHORTCUTS.containsKey(parts[0]))) {
             return new Plan(parsed, providers.stream().filter(p -> p.id().equals("web")
                     && !config.disabledProviders.contains("web")).toList());
         }
         for (Provider p : providers) {
             if (p.explicitOnly() && p.aliases().stream().anyMatch(parts[0]::equalsIgnoreCase)) {
+                if (p instanceof dev.lumen.providers.ToolProvider)
+                    return new Plan(parsed, config.disabledProviders.contains(p.id()) ? List.of() : List.of(p));
                 return parts.length == 2 && !config.disabledProviders.contains(p.id()) ? new Plan(SearchQuery.parse(parts[1]), List.of(p))
                         : new Plan(parsed, List.of());
             }
@@ -152,13 +176,21 @@ public final class SearchEngine {
         var tokens = resolveSynonymsForTokens(query.tokens());
         var canonicals = tokens.stream().map(SynonymRegistry::getCanonical).toList();
         var ranked = new ArrayList<Ranked>(best.size());
-        var scores = new java.util.HashSet<Integer>();
-        var tied = new java.util.HashSet<Integer>();
+        // A single score bucket is common with file-prefix and filter searches.
+        int firstScore = best.values().iterator().next().score();
+        boolean uniform = true;
         for (Hit h : best.values()) {
-            if (!scores.add(h.score())) tied.add(h.score());
+            if (h.score() != firstScore) { uniform = false; break; }
+        }
+        var tied = new java.util.HashSet<Integer>();
+        if (!uniform) {
+            var scores = new java.util.HashSet<Integer>();
+            for (Hit h : best.values()) {
+                if (!scores.add(h.score())) tied.add(h.score());
+            }
         }
         for (Hit h : best.values()) {
-            if (!tied.contains(h.score())) {
+            if (!uniform && !tied.contains(h.score())) {
                 ranked.add(new Ranked(h, 0, 0, 0));
                 continue;
             }

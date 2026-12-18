@@ -8,6 +8,10 @@ import dev.lumen.core.ItemKind;
 import dev.lumen.util.Numbers;
 
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.time.*;
+import dev.lumen.calc.Rates;
 import java.util.Locale;
 
 /**
@@ -19,6 +23,102 @@ import java.util.Locale;
 public final class CalculatorProvider implements Provider {
 
     private static final int SCORE = 100_000;
+
+    private static final Pattern PERCENT = Pattern.compile("([+-]?[\\d.]+)\\s*%\\s*of\\s*([+-]?[\\d.]+)");
+    private static final Pattern DAYS = Pattern.compile("today\\s*([+-])\\s*(\\d+)\\s*(days?|weeks?|months?|years?)");
+    private static final Pattern ZONE = Pattern.compile("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)\\s+(\\S+)\\s+(?:in|to)\\s+(\\S+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BASE = Pattern.compile("(0x[0-9a-f]+|0b[01]+|\\d+)\\s+(?:in|to)\\s+(decimal|binary|hex|octal)");
+    private static final Pattern FX = Pattern.compile("([+-]?[\\d.]+)\\s*([a-z]{3})\\s+(?:in|to)\\s+([a-z]{3})");
+    private static final Pattern SET = Pattern.compile("([a-z][a-z0-9_]*)\\s*=\\s*(.+)");
+    private static final Pattern WORD = Pattern.compile("\\b[a-z][a-z0-9_]*\\b");
+    private final Map<String,String> variables = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.ArrayDeque<Hit> history = new java.util.ArrayDeque<>();
+    private final Rates rates;
+
+    public CalculatorProvider() { this(new Rates(null)); }
+    public CalculatorProvider(Rates rates) { this.rates = rates; }
+
+    public synchronized void accept(IndexItem item) {
+        if (item.kind() != ItemKind.CALC || !item.subtitle().endsWith("Enter copies")) return;
+        String expression = item.subtitle().split("   ·", 2)[0];
+        var assignment = SET.matcher(expression.toLowerCase(Locale.ROOT));
+        if (assignment.matches() && variables.size() < 100) variables.put(assignment.group(1), item.path());
+        history.removeIf(h -> h.item().equals(item));
+        history.addFirst(new Hit(item, SCORE));
+        if (history.size() > 12) history.removeLast();
+    }
+
+    private static ZoneId zone(String code) {
+        String key = code.toUpperCase(Locale.ROOT);
+        if (key.equals("IST")) return ZoneId.of("Asia/Kolkata");
+        if (key.equals("EST")) return ZoneOffset.ofHours(-5);
+        return code.contains("/") ? ZoneId.of(code) : ZoneId.of(key, ZoneId.SHORT_IDS);
+    }
+
+    private static List<Hit> answer(String q, String text) {
+        return List.of(new Hit(new IndexItem(text, q + "   ·   Enter copies", text, ItemKind.CALC), SCORE));
+    }
+
+    private List<Hit> special(String q) {
+        String text = q.toLowerCase(Locale.ROOT);
+        if (text.equals("history")) {
+            synchronized (this) {
+                var hits = new java.util.ArrayList<Hit>();
+                for (Hit entry : history) hits.add(new Hit(entry.item(), SCORE - hits.size()));
+                return hits;
+            }
+        }
+        var pct = PERCENT.matcher(text);
+        if (pct.matches()) return single(q, Double.parseDouble(pct.group(1)) * Double.parseDouble(pct.group(2)) / 100, null);
+        var day = DAYS.matcher(text);
+        if (day.matches()) {
+            long n = Long.parseLong(day.group(1) + day.group(2));
+            LocalDate today = LocalDate.now();
+            return answer(q, (switch (day.group(3).charAt(0)) {
+                case 'w' -> today.plusWeeks(n);
+                case 'm' -> today.plusMonths(n);
+                case 'y' -> today.plusYears(n);
+                default -> today.plusDays(n);
+            }).toString());
+        }
+        var tz = ZONE.matcher(q);
+        if (tz.matches()) {
+            int hour = Integer.parseInt(tz.group(1));
+            if (hour < 1 || hour > 12) return List.of();
+            ZoneId from = zone(tz.group(4));
+            var time = LocalDate.now(from).atTime(hour % 12 + (tz.group(3).equalsIgnoreCase("pm") ? 12 : 0),
+                    tz.group(2) == null ? 0 : Integer.parseInt(tz.group(2))).atZone(from)
+                    .withZoneSameInstant(zone(tz.group(5)));
+            return answer(q, time.toLocalTime() + " " + tz.group(5) + " · " + time.toLocalDate());
+        }
+        var base = BASE.matcher(text);
+        if (base.matches()) {
+            String input = base.group(1);
+            var value = input.startsWith("0b") ? new java.math.BigInteger(input.substring(2), 2)
+                    : input.startsWith("0x") ? new java.math.BigInteger(input.substring(2), 16) : new java.math.BigInteger(input);
+            return answer(q, value.toString(switch (base.group(2)) {
+                case "hex" -> 16; case "octal" -> 8; case "binary" -> 2; default -> 10;
+            }));
+        }
+        var fx = FX.matcher(text);
+        if (fx.matches()) {
+            var table = rates.current();
+            if (table != null) {
+                var result = table.convert(fx.group(1), fx.group(2).toUpperCase(Locale.ROOT), fx.group(3).toUpperCase(Locale.ROOT));
+                if (result != null) return answer(q + " · ECB " + table.date(), result);
+            }
+        }
+        var assign = SET.matcher(text);
+        boolean setting = assign.matches();
+        String body = setting ? assign.group(2) : text;
+        String replaced = variables.isEmpty() ? body : WORD.matcher(body).replaceAll(m ->
+                variables.containsKey(m.group()) ? "(" + variables.get(m.group()) + ")" : m.group());
+        if (setting || !body.equals(replaced)) {
+            Double result = Expression.evaluate(replaced);
+            if (result != null) return single(q, result, null);
+        }
+        return List.of();
+    }
 
     @Override
     public boolean background() { return false; }
@@ -50,6 +150,10 @@ public final class CalculatorProvider implements Provider {
             return List.of();
         }
 
+        try {
+            var extra = special(q);
+            if (!extra.isEmpty()) return extra;
+        } catch (RuntimeException invalid) { return List.of(); }
         Units.Result conversion = Units.convert(q);
         if (conversion != null) {
             return single(q, conversion.value(), conversion.unit());

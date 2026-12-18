@@ -53,7 +53,7 @@ final class ActionMenu extends VBox {
         list.getStyleClass().add("action-list");
         list.setFocusTraversable(false);
         list.setFixedCellSize(ROW_HEIGHT);
-        double listHeight = actions.size() * ROW_HEIGHT + 4;
+        double listHeight = Math.min(8, actions.size()) * ROW_HEIGHT + 4;
         list.setPrefHeight(listHeight);
         list.setMinHeight(listHeight);
         list.setMaxHeight(listHeight);
