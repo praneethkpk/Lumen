@@ -48,6 +48,8 @@ public final class Config {
     public int opacityPercent = 100;
     public int rowHeight = 56;
     public boolean reduceMotion = false;
+    public boolean autoCheckUpdates;
+    public boolean betaUpdates = dev.lumen.release.Updates.VERSION.contains("-beta.");
     public boolean contentEnabled;
     public List<String> contentRoots = List.of();
     public List<String> contentExclusions = List.of();

@@ -1,0 +1,43 @@
+name: Windows beta report
+description: Report a problem with Lumen Desktop on Windows.
+title: "[Beta] "
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Remove private paths, queries, clipboard data and secrets. Avoid attaching raw logs or settings files.
+  - type: input
+    id: version
+    attributes:
+      label: Lumen version and Windows build
+      description: Include the previous Lumen version if the issue appeared after an upgrade.
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Installation method
+      options:
+        - MSI
+        - ZIP
+        - Source build
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Use example filenames and searches that are safe to share.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Optional diagnostics
+      description: Use Settings → Advanced → Copy diagnostics and review the text before posting.

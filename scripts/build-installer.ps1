@@ -2,7 +2,8 @@ param(
     [switch]$Console,
     [switch]$FullRuntime,
     [switch]$Zip,
-    [switch]$Installer
+    [switch]$Installer,
+    [switch]$Signed
 )
 
 $ErrorActionPreference = 'Stop'
@@ -96,12 +97,27 @@ if (Test-Path dist\Lumen) {
     Remove-Item dist\Lumen -Recurse -Force
 }
 
-$appVersion = '0.1.0'
+$appVersion = (Get-Content src/main/resources/version.txt -Raw).Trim()
+if ($appVersion -ne ([xml](Get-Content pom.xml -Raw)).project.version -or
+    $appVersion -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-beta\.([1-9]\d?))?$') { throw 'Invalid release version' }
+$patch = [int]$Matches[3]
+$build = if ($Matches[4]) { [int]$Matches[4] } else { 99 }
+if ($patch -gt 654 -or ($Matches[4] -and $build -gt 98)) {throw 'Invalid MSI version'}
+$nativeVersion = "$($Matches[1]).$($Matches[2]).$($patch*100+$build)"
+if ($Signed) {
+    if (!$env:LUMEN_CERT_THUMBPRINT -or !$env:LUMEN_UPDATE_PUBLIC_KEY) {throw 'Missing release credentials'}
+    $certificate = Get-Item -LiteralPath "Cert:\CurrentUser\My\$env:LUMEN_CERT_THUMBPRINT"
+    if (!$certificate.HasPrivateKey) {throw 'Signing key unavailable'}
+}
+function Protect-LumenBinary([string]$File) {
+    $signature = Set-AuthenticodeSignature -FilePath $File -Certificate $certificate -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com'
+    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) {throw "Signing failed: $File"}
+}
 
 $jpackageArgs = @(
     '--type', 'app-image',
     '--name', 'Lumen',
-    '--app-version', $appVersion,
+    '--app-version', $nativeVersion,
     '--input', 'target\lib',
     '--main-jar', $jar.Name,
     '--main-class', 'dev.lumen.Launcher',
@@ -146,6 +162,11 @@ if (-not $FullRuntime) {
     Set-Content -Path $cfgPath -Value $cfg -NoNewline
 }
 
+if ($Signed) {
+    [IO.File]::WriteAllBytes("$pwd/dist/Lumen/app/update-key.der", [Convert]::FromBase64String($env:LUMEN_UPDATE_PUBLIC_KEY))
+    Protect-LumenBinary "$pwd/dist/Lumen/Lumen.exe"
+}
+
 $zipPath = $null
 if ($Zip) {
     $zipPath = Join-Path 'dist' "lumen-$appVersion-windows-x64.zip"
@@ -156,15 +177,15 @@ if ($Zip) {
 
 $installerPath = $null
 if ($Installer) {
-    $wix = Get-Command wix, candle, light -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $wix) {
-        throw "WiX Toolset not found on PATH. Install it with: winget install WiXToolset.WiX (then re-run with -Installer)"
+    $installerPath = "$pwd/dist/lumen-$appVersion-windows-x64.msi"
+    & "$PSScriptRoot/build-msi.ps1" -Image 'dist/Lumen' -Output $installerPath -Version $nativeVersion
+    if ($Signed) { Protect-LumenBinary $installerPath }
+}
+foreach ($asset in @($zipPath, $installerPath)) {
+    if ($asset) {
+        $hash = (Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant()
+        "$hash  $(Split-Path -Leaf $asset)" | Set-Content "$asset.sha256" -Encoding ascii
     }
-    New-Item -ItemType Directory -Force 'dist\installer' | Out-Null
-    Write-Host "Building exe installer from app image..."
-    & $jpackage --type exe --app-image (Resolve-Path 'dist\Lumen').Path --dest (Resolve-Path 'dist\installer').Path
-    if ($LASTEXITCODE -ne 0) { throw "jpackage exe installer failed" }
-    $installerPath = (Get-ChildItem 'dist\installer' -Filter *.exe | Select-Object -First 1).FullName
 }
 
 $runtimeMb = if (Test-Path (Join-Path 'dist\Lumen' 'runtime')) {

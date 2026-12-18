@@ -164,6 +164,17 @@ public final class LumenApp extends Application {
         PauseTransition settle = new PauseTransition(Duration.seconds(1.2));
         settle.setOnFinished(e -> selfTest());
         settle.play();
+        if (config.autoCheckUpdates) Thread.startVirtualThread(() -> {
+            try {
+                var last = Config.dataDir().resolve("last-update-check");
+                if (Files.exists(last) && System.currentTimeMillis() - Files.getLastModifiedTime(last).toMillis()
+                        < java.time.Duration.ofDays(1).toMillis()) return;
+                String next = dev.lumen.release.Updates.check(config.betaUpdates);
+                Files.writeString(last, "");
+                if (next != null) TrayManager.notify("Lumen " + next + " available",
+                        "Open Settings → Advanced to review the update.");
+            } catch (Exception ignored) { /* Retry at next launch. */ }
+        });
     }
 
     /**
@@ -281,6 +292,7 @@ public final class LumenApp extends Application {
     private void openSettings() {
         if (settingsWindow == null) {
             settingsWindow = new SettingsWindow(owner, config, index, usage, clipboardProvider);
+            settingsWindow.onUpdateExit(this::quit);
             settingsWindow.contentProvider(content);
             settingsWindow.onSettingsChanged(overlay::updateAppearance, overlay::toggle);
             settingsWindow.indexStatus(() -> (rebuilding ? "Rebuilding…" : indexer.isTruncated()

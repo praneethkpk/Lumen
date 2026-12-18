@@ -24,15 +24,16 @@
     Install only; do not start Lumen afterwards.
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\install.ps1
+    powershell -File .\install.ps1
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0
+    powershell -File .\install.ps1 -Version 0.1.0
 #>
 
 param(
     [string]$Version = "latest",
     [string]$ZipPath = "",
+    [string]$Sha256 = "",
     [string]$ImagePath = "",
     [switch]$NoShortcut,
     [switch]$NoAutostart,
@@ -112,11 +113,12 @@ Write-Host "Lumen installer" -ForegroundColor Cyan
 Write-Host "===============" -ForegroundColor Cyan
 
 function Stop-LumenInstall {
-    # Scope process shutdown to this exact install tree, never another development copy.
+    # Never kill a running instance during an upgrade.
     $prefix = [IO.Path]::GetFullPath($target) + '\'
-    Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $active = Get-Process -ErrorAction SilentlyContinue | Where-Object {
         $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
-    } | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+    if ($active) { throw "Quit Lumen from the tray before upgrading." }
 }
 
 # --- Obtain the zip (local file or GitHub release) -------------------------
@@ -132,31 +134,20 @@ if (-not $downloadPath -and -not $ImagePath) {
     Write-Host "Found version: $ver" -ForegroundColor Green
 
     $asset = $release.assets | Where-Object { $_.name -eq "lumen-$ver-windows-x64.zip" } | Select-Object -First 1
-    if (-not $asset) { $asset = $release.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1 }
-    $msiAsset = $null
-    if (-not $asset) {
-        $msiAsset = $release.assets | Where-Object { $_.name -like '*.msi' } | Select-Object -First 1
+    if (!$asset -or $ver -notmatch '^\d+\.\d+\.\d+(-beta\.\d+)?$') {throw 'Missing Windows x64 ZIP'}
+    if ($asset.digest -notmatch '^sha256:([a-f0-9]{64})$') {
+        throw 'Missing GitHub asset digest. Download a verified release from the releases page.'
     }
-    if (-not $asset -and -not $msiAsset) {
-        Write-Host "Available assets:" -ForegroundColor Yellow
-        $release.assets | ForEach-Object { Write-Host "  - $($_.name)" }
-        throw "No zip or msi asset found in release $ver"
-    }
+    $published = $Matches[1]
+    if ($Sha256 -and $published -ne $Sha256) { throw 'Unexpected published digest' }
+    $Sha256 = $published
+    $downloadPath = Join-Path $env:TEMP $asset.name
+    Get-File -Uri $asset.browser_download_url -OutFile $downloadPath -ExpectedSize $asset.size
+}
 
-    if ($msiAsset) {
-        $downloadPath = Join-Path $env:TEMP $msiAsset.name
-        Write-Host "Downloading $($msiAsset.name) ($(Format-Size $msiAsset.size))..."
-        Get-File -Uri $msiAsset.browser_download_url -OutFile $downloadPath -ExpectedSize $msiAsset.size
-        Stop-LumenInstall
-        Write-Host "Running MSI installer..."
-        $proc = Start-Process msiexec.exe -WindowStyle Hidden -ArgumentList "/i `"$downloadPath`" /qn /norestart" -Wait -PassThru
-        if ($proc.ExitCode -ne 0) { throw "msiexec failed with exit code $($proc.ExitCode)" }
-        $downloadPath = $null
-        Write-Host "Installed to $target" -ForegroundColor Green
-    } else {
-        $downloadPath = Join-Path $env:TEMP $asset.name
-        Write-Host "Downloading $($asset.name) ($(Format-Size $asset.size))..."
-        Get-File -Uri $asset.browser_download_url -OutFile $downloadPath -ExpectedSize $asset.size
+if ($downloadPath -and $Sha256) {
+    if ((Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash -ne $Sha256) {
+        throw 'Installer SHA-256 mismatch. Existing installation unchanged.'
     }
 }
 
@@ -245,11 +236,11 @@ if (-not $NoAutostart) {
 
 # --- Launch and wait until the hotkey is live -----------------------------------
 if (-not $NoLaunch) {
-    Remove-Item $log -ErrorAction SilentlyContinue
+    $started = Get-Date
     Start-Process $exe -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $deadline) {
-        if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'hotkey. registered' -Quiet -ErrorAction SilentlyContinue)) { break }
+        if ((Test-Path $log) -and ((Get-Item $log).LastWriteTime -ge $started) -and (Select-String -Path $log -Pattern 'hotkey. registered' -Quiet -ErrorAction SilentlyContinue)) { break }
         Start-Sleep -Milliseconds 100
     }
     if (Test-Path $log) { Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 10 }

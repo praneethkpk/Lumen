@@ -1,91 +1,53 @@
-# Installing Lumen
+# Lumen Desktop for Windows 11 x64
 
-Lumen is a self-contained Windows app: the Java runtime is bundled, so there is
-**nothing else to install** (no JDK, no Maven) and **no admin rights required**.
-It installs per-user under `%LOCALAPPDATA%\Programs\Lumen`. Settings, index and
-history live separately in `%LOCALAPPDATA%\Lumen`, so updates never wipe them.
+Lumen bundles Java. You do not need a separate runtime, a login or administrator access.
+The development branch prepares **0.2.0-beta.1**. Check the actual tag on
+[GitHub Releases](https://github.com/praneethkpk/Lumen/releases) before downloading.
 
-## Option 1: One-line installer (recommended)
+## Install
 
-In PowerShell:
+1. Download the Windows x64 MSI and matching `.sha256` file from the same release.
+2. For public releases, check the installer’s Digital Signatures tab and compare the hash
+   using `Get-FileHash .\lumen-0.2.0-beta.1-windows-x64.msi`. Use the filename for your tag.
+   The local test package is unsigned. Do not bypass Windows security warnings.
+3. Quit older Lumen processes via the tray. Run the installer, review the license and
+   select Install. Open **Lumen Desktop** from Start. Press **Alt+Space**.
+4. Set launch at login in Settings. Clipboard recording and content indexing are optional.
 
-```powershell
-powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/praneethkpk/Lumen/claude/compassionate-bardeen-9ccd74/install.ps1 | iex"
-```
+The MSI manages `%LOCALAPPDATA%\LumenDesktop`. Settings and history stay under
+`%LOCALAPPDATA%\Lumen`. If switching from the old script installation, first turn off
+its launch-at-login option and quit it. After confirming the new one works, remove only
+the old program folder `%LOCALAPPDATA%\Programs\Lumen` and obsolete Lumen shortcuts.
+Keep your data folder. Do not run both installations at once.
 
-Or download `install.bat` from the repo and double-click it.
+## ZIP option
 
-This downloads the latest release, installs it, creates Desktop / Start Menu /
-autostart shortcuts, and launches Lumen. Press **Alt+Space** to open it.
+Verify the ZIP using its matching checksum. Extract the entire archive to a new folder and
+open `Lumen\Lumen.exe`. The ZIP uses the same per-user data folder and does not register
+an uninstaller. To update, quit and extract the replacement into a fresh folder.
 
-## Option 2: Manual zip (no scripts)
+## Updates
 
-1. Download `lumen-0.1.0-windows-x64.zip` from
-   [Releases](https://github.com/praneethkpk/Lumen/releases).
-2. Extract it anywhere (e.g. `%LOCALAPPDATA%\Programs\Lumen`).
-3. Run `Lumen\Lumen.exe`.
+In **Settings → Advanced**, choose Stable or Stable and beta, then Check for updates.
+Beta builds include both channels by default. Checking on startup is optional and limited
+to once per day after a successful check. GitHub receives the request and app version.
+No search text, indexed files or clipboard data is sent by the updater.
 
-## Option 3: Build from source (developers)
+In signed MSI builds, confirm the download to verify the release, quit and start
+Windows Installer. Open Lumen Desktop from Start after setup. If setup does not open,
+relaunch your current version and use the official releases page. ZIP and unsigned
+test builds use manual installation. Upgrades preserve user data.
 
-Requires JDK 21+ and Maven:
+## Remove
 
-```powershell
-git clone https://github.com/praneethkpk/Lumen.git
-cd Lumen
-scripts\build-installer.ps1 -Zip   # app image + release zip in dist\
-scripts\install.ps1                # install to %LOCALAPPDATA%\Programs\Lumen and launch
-```
+Quit Lumen from the tray. For an MSI install, open **Settings → Apps → Installed apps**,
+select **Lumen Desktop** and uninstall. For the ZIP, turn off launch at login before
+quitting and delete the extracted program folder. To erase settings, local indexes and
+saved history too, explicitly delete `%LOCALAPPDATA%\Lumen` after uninstalling.
 
-- `scripts\build-installer.ps1 -Installer` additionally builds a single-file
-  `.exe` installer (requires [WiX Toolset](https://wixtoolset.org/):
-  `winget install WiXToolset.WiX`).
+## Report a problem
 
-## First run
-
-1. Press **Alt+Space** — the overlay appears (Lumen also opens once on a fresh
-   install so you can see it works).
-2. Type an app, file or calculation. Try `cmd settings`, `term cmd`, or `clip` after enabling clipboard history.
-3. **↑↓** navigate, **Enter** open, **Esc** close.
-4. **Ctrl+K** on a result for actions (pin, run as admin, show in folder, ...).
-
-If another app owns Alt+Space, Lumen automatically falls back to
-**Ctrl+Alt+Space**, then **Ctrl+Shift+Space**, then **Alt+`**. The active
-combination shows in the tray tooltip and in `%LOCALAPPDATA%\Lumen\lumen.log`.
-
-## Verify a local build
-
-Run these checks from the repository root after building the ZIP with `scripts\build-installer.ps1 -Zip`.
-The installation test uses a temporary profile and does not change shortcuts or start the app.
-The JavaFX smoke test constructs the overlay and settings without registering a global shortcut.
-
-```powershell
-mvn test "-Dbench=true"
-.\scripts\test-install.ps1 -ZipPath .\dist\lumen-0.1.0-windows-x64.zip
-javac -encoding UTF-8 -cp "dist/Lumen/app/*" -d target scripts/PackageSmoke.java
-.\dist\Lumen\runtime\bin\java.exe -cp "target;dist/Lumen/app/*" PackageSmoke target
-```
-
-## Uninstall
-
-1. Quit Lumen (tray icon → Quit), or stop it with
-   `Get-Process Lumen | Stop-Process -Force`.
-2. Delete `%LOCALAPPDATA%\Programs\Lumen`.
-3. Delete the shortcuts: `Lumen.lnk` on the Desktop, in Start Menu → Lumen,
-   and in `shell:startup`.
-4. Optional: delete `%LOCALAPPDATA%\Lumen` to remove settings, index, history.
-
-## Updating
-
-Re-run the one-line installer (Option 1) — it stops the running copy, replaces
-the app files, and keeps all settings and history. Or extract a newer release
-zip over the old folder.
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| Alt+Space does nothing | Another app owns it; Lumen falls back automatically. Check the tray tooltip for the active keys, or `lumen.log`. |
-| No file results | Check Settings → Search roots; reindex from tray → Reindex. |
-| SmartScreen warning | The zip is unsigned: click **More info → Run anyway**. |
-| Installer says a folder is in use | Quit Lumen from the tray first, then re-run. A stale legacy folder can be deleted manually. |
-| Log location | `%LOCALAPPDATA%\Lumen\lumen.log` |
+Use **Settings → Advanced → Copy diagnostics**. Review the copied text and include it
+with steps to reproduce in a [GitHub issue](https://github.com/praneethkpk/Lumen/issues).
+This copies version, index count and heap information. It does not upload anything.
+Avoid posting your settings, logs, private filenames or clipboard history.

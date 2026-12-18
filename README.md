@@ -12,7 +12,7 @@ the web — all from one lightweight, keyboard-driven interface.
 Built with **Java 21, JavaFX and JNA**, Lumen runs as a native desktop application without an
 embedded browser engine or a separate backend service.
 
-![version](https://img.shields.io/badge/version-0.1.0-blue)
+![version](https://img.shields.io/badge/version-0.2.0--beta.1-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%2011-0078D4)
 ![java](https://img.shields.io/badge/Java-21-orange)
 
@@ -65,22 +65,20 @@ See the [settings guide and Phase 5 memory and speed comparison](docs/PHASE5.md)
 
 ## Quick start
 
-Requires JDK 21 (the build uses `maven.compiler.release=21`) and Maven 3.9+.
+For Windows 11 x64, open [GitHub Releases](https://github.com/praneethkpk/Lumen/releases).
+Choose the signed **Lumen Desktop MSI** for your account or extract the **ZIP** and run
+`Lumen.exe`. The runtime is bundled. See [installation and updates](INSTALL.md) for
+checksums, upgrading from the old launcher and uninstalling.
 
-Development:
+This branch prepares **0.2.0-beta.1**. Only versions listed on GitHub Releases have been
+published. Local unsigned candidates are for testing.
+
+Developers need JDK 21, Maven 3.9+ and PowerShell 7 for packaging.
 
 ```powershell
-git clone <this-repo> lumen
-cd lumen
+git clone https://github.com/praneethkpk/Lumen.git
+cd Lumen
 mvn javafx:run
-```
-
-Just want the app? One line in PowerShell downloads the latest release zip,
-installs it to `%LOCALAPPDATA%\Programs\Lumen` (no admin, no Java needed — the
-runtime is bundled), adds shortcuts, and launches it:
-
-```powershell
-powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/praneethkpk/Lumen/claude/compassionate-bardeen-9ccd74/install.ps1 | iex"
 ```
 
 Daily use (from source) — build the app image, install it under `%LOCALAPPDATA%\Programs\Lumen`, add an
@@ -274,31 +272,12 @@ Lumen remembers up to 256 query choices during the current session. The typed te
 in memory. Aggregate usage and pins still persist. Application searches tolerate common
 typos such as `chorme` and `notpad`. See the [Phase 1 measurements](docs/PHASE1.md).
 
-## Install as a real app
+## Build a Windows package
 
-```powershell
-scripts\build-installer.ps1
-scripts\install.ps1
-```
-
-The first command produces a self-contained app image in `dist\Lumen\` with a jlink-trimmed runtime
-and an AppCDS archive (~105 MB installed, no Java required on the target machine). The second copies it to
-`%LOCALAPPDATA%\Programs\Lumen` and, unless `-NoAutostart` is passed, adds a `Lumen.lnk`
-shortcut to the Startup folder so it launches at login. It then starts the app.
-
-Uninstall:
-
-1. Right-click the tray icon and choose **Quit**.
-2. Delete `%LOCALAPPDATA%\Programs\Lumen`.
-3. Delete `Lumen.lnk` from `shell:startup`.
-4. Optionally delete `%LOCALAPPDATA%\Lumen` to remove settings, index and history.
-
-For end users, `scripts\build-installer.ps1 -Zip` also produces
-`dist\lumen-<version>-windows-x64.zip` (the GitHub Releases asset that the root
-`install.ps1` downloads), and `-Installer` builds a single-file `.exe` installer
-from the app image (requires [WiX Toolset](https://wixtoolset.org/):
-`winget install WiXToolset.WiX`). A signed installer and auto-update are on the
-roadmap.
+Run `./scripts/build-installer.ps1 -Zip -Installer` in PowerShell 7. This creates
+a per-user Windows Installer package, a standalone ZIP and SHA-256 files in `dist`.
+The build fetches a pinned WiX compiler. See the [beta checklist](docs/PHASE8.2.md)
+for release signing, update verification and smoke tests.
 
 ## Performance
 
@@ -315,7 +294,7 @@ Treat these as orders of magnitude for this design, not universal guarantees:
 | Hotkey → window visible (warm) | 45–88 ms |
 | Cold start → hotkey live (jlink + CDS) | 0.99–1.07 s |
 | Working set | ~343 MB (launcher + JVM) |
-| Installed size | ~105 MB |
+| Installed size | ~148 MB |
 
 Run the benchmark yourself:
 
@@ -384,7 +363,8 @@ criteria and effort estimates:
 - [ ] Complete the Lumen visual identity in JavaFX (P1)
 - [x] Opt-in clipboard history and confirmed system commands
 - [ ] Document content search (P2)
-- [ ] Signed MSI, auto-update, CI (P2)
+- [x] Per-user MSI, signed update verification and draft release CI
+- [ ] Configure production signing credentials and publish the beta
 
 ## License
 
