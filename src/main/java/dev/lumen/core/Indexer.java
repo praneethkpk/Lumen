@@ -146,7 +146,7 @@ public final class Indexer {
                                     add(items, seen, IndexItem.file(
                                             name,
                                             file.toString(),
-                                            shorten(file.getParent(), home)));
+                                            shorten(file.getParent(), home), attrs));
                                 }
                             }
                             return hasRoom(items) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;

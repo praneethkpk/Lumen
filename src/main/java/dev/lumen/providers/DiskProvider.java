@@ -31,9 +31,26 @@ public final class DiskProvider implements Provider, AutoCloseable {
         });
     }
 
+    private volatile boolean sleeping;
+
+    public void idle(boolean hide) {
+        if (catalog == null || source != catalog || sleeping == hide) return;
+        sleeping = hide;
+        try {
+            worker.execute(() -> {
+                if (sleeping != hide) return;
+                if (hide) catalog.sleep();
+                else catalog.open();
+            });
+        } catch (RejectedExecutionException busy) {
+            sleeping = false;
+        }
+    }
+
     public String status() {
         if (source instanceof EverythingProvider) return "Everything";
         if (source == catalog && catalog != null && catalog.running()) return "Windows Search";
+        if (sleeping) return "Windows Search · paused until next search";
         return checked ? "Offline · using local folders" : "Checking availability…";
     }
 
@@ -45,7 +62,10 @@ public final class DiskProvider implements Provider, AutoCloseable {
     public String id() { return "disk"; }
     public int order() { return 20; }
     public int minQueryLength() { return 2; }
-    public long timeoutMillis() { return 40; }
+    public long timeoutMillis() {
+        // Local results are delivered independently while a sleeping catalog starts.
+        return catalog != null && source == catalog && !catalog.running() ? 1200 : 40;
+    }
     public List<Hit> search(String raw) { return search(SearchQuery.parse(raw)); }
 
     public List<Hit> search(SearchQuery query) {
@@ -53,14 +73,16 @@ public final class DiskProvider implements Provider, AutoCloseable {
         if (backend == null || query.normalized().length() < 2 || query.recentHours() != null
                 || (!query.kinds().isEmpty() && !query.kinds().contains(ItemKind.FILE)
                     && !query.kinds().contains(ItemKind.FOLDER))) return List.of();
+        sleeping = false;
         Future<List<Hit>> job;
+        long timeout = timeoutMillis();
         try {
             job = worker.submit(() -> backend.search(query));
         } catch (RejectedExecutionException busy) {
             return List.of();
         }
         try {
-            return job.get(timeoutMillis(), TimeUnit.MILLISECONDS);
+            return job.get(timeout, TimeUnit.MILLISECONDS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException | TimeoutException ignored) {

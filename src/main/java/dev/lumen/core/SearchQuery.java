@@ -28,7 +28,12 @@ public record SearchQuery(
         List<String> extensions,
         List<String> pathHints,
         List<String> exclusions,
-        Integer recentHours) {
+        Integer recentHours, FileIntent intent) {
+
+    public SearchQuery(String raw, List<String> tokens, Set<ItemKind> kinds, List<String> extensions,
+                       List<String> pathHints, List<String> exclusions, Integer recentHours) {
+        this(raw, tokens, kinds, extensions, pathHints, exclusions, recentHours, null);
+    }
 
     public SearchQuery {
         tokens = List.copyOf(tokens);
@@ -181,7 +186,7 @@ public record SearchQuery(
         }
         List<String> rest = tokens.subList(1, tokens.size());
         String remainingRaw = String.join(" ", rest);
-        return new SearchQuery(remainingRaw, rest, kinds, extensions, pathHints, exclusions, recentHours);
+        return new SearchQuery(remainingRaw, rest, kinds, extensions, pathHints, exclusions, recentHours, intent);
     }
 
     /** Narrow a filtered query when an alias implies a kind, e.g. {@code apps}. */
@@ -191,7 +196,7 @@ public record SearchQuery(
         }
         Set<ItemKind> merged = new LinkedHashSet<>(kinds);
         merged.addAll(implied);
-        return new SearchQuery(raw, tokens, merged, extensions, pathHints, exclusions, recentHours);
+        return new SearchQuery(raw, tokens, merged, extensions, pathHints, exclusions, recentHours, intent);
     }
 
     /** Whether an index entry passes the non-text filters. */
@@ -201,12 +206,18 @@ public record SearchQuery(
         if (!kinds.isEmpty() && !kinds.contains(item.kind())) {
             return false;
         }
-        for (String extension : extensions) {
+        if (intent != null && !intent.accepts(item)) return false;
+        if (!extensions.isEmpty()) {
             String path = entry.pathLower();
-            int dot = path.length() - extension.length() - 1;
-            if (dot < 0 || path.charAt(dot) != '.' || !path.endsWith(extension)) {
-                return false;
+            boolean found = false;
+            for (String extension : extensions) {
+                int dot = path.length() - extension.length() - 1;
+                if (dot >= 0 && path.charAt(dot) == '.' && path.endsWith(extension)) {
+                    found = true;
+                    break;
+                }
             }
+            if (!found) return false;
         }
         for (String hint : pathHints) {
             if (hint.isEmpty()) continue;

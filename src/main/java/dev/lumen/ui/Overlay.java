@@ -200,6 +200,8 @@ public final class Overlay {
         return prefix.isEmpty() ? field.getText() : prefix + " " + field.getText();
     }
 
+    boolean completeExample() { return OverlayControls.completeExample(field, scope()); }
+
     void choose(int index) {
         categories.selectToggle(categories.getToggles().get(index));
         closeActions();
@@ -621,7 +623,7 @@ public final class Overlay {
         }
         coordinator.submit(query(), update -> {
             pendingSearch = !update.complete();
-            if (!list.getItems().equals(update.hits()) || update.complete()) applyResults(update.hits());
+            if (!list.getItems().equals(update.hits()) || update.complete()) applyResults(update.hits(), update.intent());
             if (!stage.isShowing() && field.getText().isEmpty()) {
                 root.applyCss();
                 root.layout();
@@ -634,7 +636,7 @@ public final class Overlay {
         });
     }
 
-    private void applyResults(List<Hit> hits) {
+    private void applyResults(List<Hit> hits, dev.lumen.core.FileIntent intent) {
         Hit selected = list.getSelectionModel().getSelectedItem();
         int target = 0;
         if ((manualSelection || actionMenu != null) && selected != null) {
@@ -663,6 +665,7 @@ public final class Overlay {
 
         footerRight.setText(String.format("%,d indexed", indexSize.getAsInt())
                 + (rebuilding.getAsBoolean() ? " · Updating" : truncated.getAsBoolean() ? " · Limit reached" : ""));
+        OverlayControls.describe(field, footerRight, hits, scope(), intent, emptyHint);
         if (!preview.isShowing()) previewButton.setText("Preview");
         resize();
     }
@@ -677,11 +680,14 @@ public final class Overlay {
             if (!preferences.releaseIdleMemory || activity != ticket || javafx.stage.Window.getWindows().stream().anyMatch(javafx.stage.Window::isShowing))
                 return;
             if (rebuilding.getAsBoolean()) { scheduleIdle(); return; }
+            engine.idleDisk(true);
             Thread.ofPlatform().daemon().name("lumen-idle").start(() -> {
                 if (activity != ticket) return;
-                System.gc();
-                if (activity != ticket) return;
+                // Trim first. A single collection then uncommits free heap and touches
+                // the live index before the next keystroke, rather than evicting it last.
                 dev.lumen.platform.IdleMemory.release();
+                if (activity != ticket) return;
+                System.gc();
                 if (activity == ticket) engine.warmLocal();
                 // Rebuild quick access while hidden. Never replay a previous query.
                 Platform.runLater(() -> {
@@ -746,6 +752,7 @@ public final class Overlay {
     public void show() {
         activity++;
         idleDelay.stop();
+        engine.idleDisk(false);
         long traceStart = System.nanoTime();
         awayTicks = 0;
 

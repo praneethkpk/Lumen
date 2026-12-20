@@ -27,6 +27,10 @@ jobs:
           mvn -B test "-Dbench=true"
           if ($LASTEXITCODE) { throw 'Tests failed' }
           ./scripts/build-installer.ps1 -Zip -Installer
+          javac -encoding UTF-8 -cp 'dist/Lumen/app/*' -d target/file-check scripts/FileSearchSmoke.java
+          if ($LASTEXITCODE) { throw 'File test compilation failed' }
+          & ./dist/Lumen/runtime/bin/java.exe -cp 'target/file-check;dist/Lumen/app/*' dev.lumen.core.FileSearchSmoke
+          if ($LASTEXITCODE) { throw 'File watcher test failed' }
           ./scripts/test-install.ps1 -ZipPath "dist/lumen-$v-windows-x64.zip"
           ./scripts/test-msi.ps1 -Image dist/Lumen
           ./scripts/test-updates.ps1 -Image dist/Lumen -Installer "dist/lumen-$v-windows-x64.msi"
@@ -42,7 +46,7 @@ jobs:
   draft:
     needs: verify
     # The manually published unsigned beta has no signing credentials or update manifest.
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name != 'v0.2.0-beta.2' && github.ref_name != 'v0.2.0-beta.3'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name != 'v0.2.0-beta.2' && github.ref_name != 'v0.2.0-beta.3' && github.ref_name != 'v0.3.0-beta.1'
     runs-on: windows-latest
     environment: release
     permissions:

@@ -82,6 +82,15 @@ public final class FuzzyMatcher {
             int end = start;
             while (end < name.length() && Character.isLetterOrDigit(name.charAt(end))) end++;
             int m = end - start;
+            // A misspelled prefix while typing a longer app word, e.g. "chorm" for Chrome.
+            // Require the same initial and a single adjacent transposition.
+            if (n >= 5 && m > n && name.charAt(start) == token.charAt(0)) {
+                int k = 1;
+                while (k < n && token.charAt(k) == name.charAt(start + k)) k++;
+                if (k + 1 < n && token.charAt(k) == name.charAt(start + k + 1)
+                        && token.charAt(k + 1) == name.charAt(start + k)
+                        && token.regionMatches(k + 2, name, start + k + 2, n - k - 2)) return true;
+            }
             if (Math.abs(n - m) <= 1) {
                 int i = 0;
                 while (i < Math.min(n, m) && token.charAt(i) == name.charAt(start + i)) i++;

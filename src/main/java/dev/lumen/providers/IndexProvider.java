@@ -106,7 +106,7 @@ public final class IndexProvider implements Provider {
     public List<Hit> search(SearchQuery query) {
         SearchSnapshot snapshot = store.snapshot();
         int limit = Math.min(config.maxResults * 3, 400);
-        if (query.recentHours() != null || query.raw().length() > 128 || query.isEmpty())
+        if (query.intent() != null || query.recentHours() != null || query.raw().length() > 128 || query.isEmpty())
             return scan(query, snapshot, limit);
         long revision = usage.revision();
         synchronized (recent) {

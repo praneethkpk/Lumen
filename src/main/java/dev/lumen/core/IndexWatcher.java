@@ -56,8 +56,12 @@ public final class IndexWatcher {
 
     boolean watching(Path dir) { return rootsByKey.containsValue(dir); }
 
-    public void start() {
-        Thread.ofVirtual().name("index-watcher").start(this::run);
+    private volatile Thread worker;
+
+    public synchronized void start() {
+        if (!running || worker != null) return;
+        worker = Thread.ofVirtual().name("index-watcher").unstarted(this::run);
+        worker.start();
     }
 
     public void stop() {
@@ -68,6 +72,15 @@ public final class IndexWatcher {
             }
         } catch (IOException ignored) {
         }
+    }
+
+    /** Wait for any snapshot write already in flight before disposing the backing directory. */
+    void stopAndWait() throws InterruptedException {
+        stop();
+        Thread active = worker;
+        if (active != null && active != Thread.currentThread()
+                && !active.join(java.time.Duration.ofSeconds(10)))
+            throw new IllegalStateException("Index watcher did not stop");
     }
 
     private void run() {
@@ -152,8 +165,9 @@ public final class IndexWatcher {
                     handlePath(path, false);
                 }
 
+                if (!running) return;
                 store.save();
-                if (onFinished != null) {
+                if (running && onFinished != null) {
                     onFinished.run();
                 }
                 key.reset();
@@ -240,7 +254,12 @@ public final class IndexWatcher {
         if (underStartMenu) {
             return;
         }
-        store.upsert(IndexItem.file(name, path.toString(),
-                Indexer.shorten(path.getParent(), System.getProperty("user.home"))));
+        try {
+            var attrs = Files.readAttributes(path, BasicFileAttributes.class);
+            if (attrs.isRegularFile()) store.upsert(IndexItem.file(name, path.toString(),
+                    Indexer.shorten(path.getParent(), System.getProperty("user.home")), attrs));
+        } catch (java.io.IOException | SecurityException ignored) {
+            // A later watch event will handle a file moved during this batch.
+        }
     }
 }

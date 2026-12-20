@@ -10,13 +10,13 @@ function Invoke-TestMsi([string]$action,[string]$file,[string]$step){
     "$step exit $($p.ExitCode)"
     return $p.ExitCode
 }
-foreach($v in '0.2.2','0.2.3'){
-    $payload = if ($v -eq "0.2.2") { $PreviousImage } else { $Image }
+foreach($v in '0.2.3','0.3.1'){
+    $payload = if ($v -eq "0.2.3") { $PreviousImage } else { $Image }
     & ./scripts/build-msi.ps1 -Image $payload -Output "$test\$v.msi" -Version $v -TestId $id
 }
 $installed=$null
 try{
-    foreach($v in '0.2.2','0.2.3'){
+    foreach($v in '0.2.3','0.3.1'){
         $code=Invoke-TestMsi '/i' "$test\$v.msi" $v
         $code
         if($code[-1] -ne 0){throw "Install failed $test"}
@@ -24,7 +24,7 @@ try{
         if(!(Test-Path "$base/Lumen.exe")){throw "Image missing $base"}
     }
     if ((Get-FileHash "$base/app/Lumen.cfg").Hash -ne (Get-FileHash "$Image/app/Lumen.cfg").Hash) { throw 'Beta payload mismatch' }
-    $code=Invoke-TestMsi '/i' "$test\0.2.2.msi" 'downgrade'
+    $code=Invoke-TestMsi '/i' "$test\0.2.3.msi" 'downgrade'
     $code
     if (!(Select-String -Path "$test/downgrade.log" -SimpleMatch 'A newer version of Lumen is installed.')) {throw 'Downgrade reason missing'}
     if($code[-1] -ne 1603){throw 'Expected downgrade rejection'}

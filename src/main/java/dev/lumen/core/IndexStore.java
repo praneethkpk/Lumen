@@ -50,11 +50,28 @@ public final class IndexStore {
     /** Replace the live index. Safe to call from the indexer thread. */
     public synchronized void replace(List<IndexItem> items) {
         List<IndexEntry> next = new ArrayList<>(items.size());
+        // Reuse common display folders and initials within this snapshot only.
+        // Bound the temporary dictionary even when every path is unique.
+        var shared = new java.util.HashMap<String, String>();
+        var shortcuts = new java.util.HashSet<String>();
         for (IndexItem item : items) {
-            next.add(IndexEntry.of(item));
+            if (item.kind() == ItemKind.APP && item.path() != null && !shortcuts.add(normalize(item.path()))) continue;
+            String subtitle = share(shared, item.subtitle());
+            if (subtitle != item.subtitle())
+                item = new IndexItem(item.title(), subtitle, item.path(), item.kind(), item.attributes());
+            var entry = IndexEntry.of(item);
+            String acronym = share(shared, entry.nameAcronym());
+            next.add(acronym == entry.nameAcronym() ? entry : new IndexEntry(item,
+                    entry.nameLower(), entry.pathLower(), acronym, entry.pathDepth()));
         }
         snapshot.set(new SearchSnapshot(next));
         dirty = true;
+    }
+
+    private static String share(java.util.Map<String, String> pool, String text) {
+        if (text == null) return null;
+        if (pool.size() >= 8192) return pool.getOrDefault(text, text);
+        return pool.computeIfAbsent(text, value -> value);
     }
 
     /** Insert or replace one item, matching by normalized path. */
@@ -154,6 +171,7 @@ public final class IndexStore {
             mapper.writeValue(tmp.toFile(), entries().stream().map(IndexEntry::item).toList());
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
+            dirty = true;
             System.err.println("[index] could not save snapshot: " + e.getMessage());
         }
     }

@@ -88,6 +88,26 @@ hotkey instead.
   then tries Windows Search for indexed names and content. Local results appear independently.
   Disable this under Settings → Search and close settings to restrict file results to configured roots.
 
+## Search local files by date and size
+
+Use the All or Files category. These English phrases use the local filename index, including size and modification time collected by the scanner and file watcher. No AI or online lookup is required. Allow the index to refresh after upgrading. Use F5 to rebuild if necessary.
+
+| Type | Results |
+| --- | --- |
+| `pdfs from last week` | PDFs modified in the previous Monday–Sunday period |
+| `screenshots yesterday` | Images with “screenshot” in the name or path, modified yesterday |
+| `videos larger than 500mb` | Videos strictly above 500,000,000 bytes |
+| `large pdfs in downloads` | PDFs of at least 100 MB under a Downloads folder |
+| `photos this month` | Image files modified since the first day of this month |
+| `report modified:last-month size:<2mib` | Reports from the previous calendar month under 2 MiB |
+| `ext:pdf,docx` | Either extension |
+
+Dates follow the local calendar. MB and GB are decimal. MiB and GiB are binary. Folder filters match a complete path segment. Known file groups include PDFs, photos, images, videos and spreadsheets. The word **photos** alone still finds the Photos app.
+
+Type `pdfs` and press **Ctrl+Right** at the end of the field to accept the example shown in the footer. Filters, app initials and similar spellings can also appear in the footer. Within a session, the folder of the last opened item helps break ties between otherwise similar files.
+
+After ten seconds hidden, Lumen can pause its Windows Search helper. Local results remain available while the helper reconnects. Turn this option off in **Settings → Advanced** if you prefer keeping the helper running.
+
 ## Query syntax
 
 Filters and aliases can be mixed with normal words. Filters are parsed before scoring, so they
@@ -109,8 +129,7 @@ never compete with the text match.
 | `web cats` / `g cats` | go straight to a web search |
 | `calc 2+2` / `= 2+2` | go straight to the calculator |
 
-A leading alias routes the query to one source and is stripped before matching. Without an
-alias every source runs and the best result wins.
+A leading alias routes the query to one source and is stripped before matching. Otherwise Lumen ranks results from eligible sources. Natural file filters use the local index.
 
 ## Search inside documents
 

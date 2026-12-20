@@ -15,6 +15,7 @@ final class WindowsCatalog implements Provider, AutoCloseable {
     private BufferedReader input;
     private BufferedWriter output;
     private volatile boolean closed;
+    private volatile boolean ready;
 
     WindowsCatalog(Config config, UsageStore usage) {
         this.config = config;
@@ -64,6 +65,7 @@ final class WindowsCatalog implements Provider, AutoCloseable {
         if (retryAfter != 0 && System.nanoTime() - retryAfter < 0) return false;
         if (closed) return false;
         try {
+            ready = false;
             Path location = Path.of(WindowsCatalog.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             Path worker = java.nio.file.Files.isDirectory(location)
                     ? location.resolveSibling("lib").resolve("CatalogWorker.exe")
@@ -79,6 +81,7 @@ final class WindowsCatalog implements Provider, AutoCloseable {
             output = process.outputWriter(StandardCharsets.US_ASCII);
             if ("ready".equals(input.readLine()) && !closed) {
                 failures = 0;
+                ready = true;
                 return true;
             }
         } catch (java.net.URISyntaxException | IOException | RuntimeException ignored) {
@@ -137,7 +140,7 @@ final class WindowsCatalog implements Provider, AutoCloseable {
 
     boolean running() {
         Process child = process;
-        return !closed && child != null && child.isAlive();
+        return ready && !closed && child != null && child.isAlive();
     }
 
     public void close() {
@@ -145,7 +148,11 @@ final class WindowsCatalog implements Provider, AutoCloseable {
         disconnect();
     }
 
+    // Invoked on the same serial worker as search. Unlike close(), this permits reopening.
+    void sleep() { disconnect(); }
+
     private void disconnect() {
+        ready = false;
         Process child = process;
         if (child != null) child.destroyForcibly();
         process = null;

@@ -25,6 +25,7 @@ public final class SearchEngine {
     private volatile List<Provider> providers;
     private final Config config;
     private final UsageStore usage;
+    private volatile String workingFolder;
 
     public SearchEngine(List<Provider> providers, Config config, UsageStore usage) {
         this.providers = providers.stream()
@@ -36,9 +37,11 @@ public final class SearchEngine {
 
     /** Only the app/file/folder open action calls this. Strip routing aliases just as in search. */
     public void rememberOpen(String raw, String path) {
+        int slash = path == null ? -1 : path.lastIndexOf('\\');
+        if (slash > 2) workingFolder = SearchText.lower(path.substring(0, slash + 1));
         SearchQuery parsed = SearchQuery.parse(raw);
         Route route = route(parsed);
-        if (parsed.hasFilters()) usage.record(path);
+        if (parsed.hasFilters() || FileIntent.interpret(parsed, null).intent() != null) usage.record(path);
         else usage.recordChoice(route == null ? raw : route.query().raw(), path);
     }
 
@@ -47,7 +50,12 @@ public final class SearchEngine {
         return null;
     }
 
-    /** Touch just the local match/ranking path after OS page reclamation. */
+    /** Suspend the optional Windows Search helper while hidden. */
+    public void idleDisk(boolean hide) {
+        for (Provider provider : providers)
+            if (provider instanceof dev.lumen.providers.DiskProvider disk) disk.idle(hide);
+    }
+
     public void warmLocal() {
         for (Provider p : providers) {
             if (!(p instanceof dev.lumen.providers.IndexProvider) || config.disabledProviders.contains(p.id())) continue;
@@ -114,12 +122,22 @@ public final class SearchEngine {
             return new Plan(SearchQuery.parse(parts[1]), providers.stream().filter(p -> p.id().equals("content")
                     && config.contentEnabled && !config.disabledProviders.contains(p.id())).toList());
         }
-        Route route = route(parsed);
+        boolean calendar = parsed.tokens().size() >= 2 && parsed.tokens().getFirst().equals("last")
+                && (parsed.tokens().get(1).equals("week") || parsed.tokens().get(1).equals("month"));
+        Route route = calendar ? null : route(parsed);
         SearchQuery query = route == null ? parsed : route.query();
         if (route != null && query.recentHours() == null
                 && List.of("recent", "last").contains(parsed.tokens().getFirst())) {
             query = new SearchQuery(query.raw(), query.tokens(), query.kinds(), query.extensions(),
                     query.pathHints(), query.exclusions(), 24);
+        }
+        // Only local filename searches can interpret natural filters. Never rewrite
+        // command arguments, clipboard lookups, web queries or AI prompts.
+        if (route == null || route.provider() instanceof dev.lumen.providers.IndexProvider) {
+            query = FileIntent.interpret(query, null);
+            if (query.intent() != null) return new Plan(query, providers.stream()
+                    .filter(p -> p instanceof dev.lumen.providers.IndexProvider && !config.disabledProviders.contains(p.id()))
+                    .toList());
         }
         int length = query.normalized().length();
         List<Provider> eligible = new ArrayList<>();
@@ -204,6 +222,7 @@ public final class SearchEngine {
                 if (!scores.add(h.score())) tied.add(h.score());
             }
         }
+        String folder = workingFolder;
         for (Hit h : best.values()) {
             if (!uniform && !tied.contains(h.score())) {
                 ranked.add(new Ranked(h, 0, 0, 0));
@@ -213,6 +232,8 @@ public final class SearchEngine {
             String title = SearchText.lower(h.item().title());
             String path = SearchText.lower(h.item().path());
             int direct = 0, synonym = 0, related = 0;
+            if (folder != null && h.item().kind() == ItemKind.FILE && path.startsWith(folder)
+                    && path.lastIndexOf('\\') == folder.length()-1) related++;
             for (int i = 0; i < tokens.size(); i++) {
                 String token = tokens.get(i);
                 if (title.contains(token)) direct += 5;

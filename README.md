@@ -2,7 +2,7 @@
 
 Press **Alt+Space** to find apps, files, folders and open windows. Type a few letters, choose a result with the arrow keys and press **Enter**. You can also calculate expressions and convert units without leaving the search bar.
 
-**[Download Lumen 0.2.0-beta.3 for Windows 11 x64 (ZIP)](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.3/lumen-0.2.0-beta.3-windows-x64.zip)** · [Windows installer (MSI)](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.3/lumen-0.2.0-beta.3-windows-x64.msi) · [Install help and checksums](INSTALL.md)
+**[Download Lumen 0.3.0-beta.1 for Windows 11 x64 (ZIP)](https://github.com/praneethkpk/Lumen/releases/download/v0.3.0-beta.1/lumen-0.3.0-beta.1-windows-x64.zip)** · [Windows installer (MSI)](https://github.com/praneethkpk/Lumen/releases/download/v0.3.0-beta.1/lumen-0.3.0-beta.1-windows-x64.msi) · [Install help and checksums](INSTALL.md)
 
 This public beta is **unsigned**. Windows may show an unknown publisher or SmartScreen warning. If Windows blocks the app, leave protection enabled and wait for a signed release.
 
@@ -20,10 +20,15 @@ Prefer a Start menu shortcut and an uninstaller? Download the **MSI** instead, r
 
 | Type | What to expect |
 | --- | --- |
+| `pdfs from last week` | Search by modification date |
+| `videos larger than 500mb` | Find large videos in indexed folders |
+| `large pdfs in downloads` | Combine type, size and folder filters |
 | `note` | Find Notepad and matching filenames |
 | `report ext:pdf` | Narrow results to PDF files named like “report” |
 | `18 * 24` | Calculate 432 |
 | `10 km to mi` | Convert kilometers to miles |
+
+Try typing `pdfs` and pressing **Ctrl+Right** to complete a suggested search. [Date and size filters](docs/GUIDE.md#search-local-files-by-date-and-size) run locally. After upgrading, let the index refresh before searching by file size or date.
 
 ## Keyboard shortcuts
 

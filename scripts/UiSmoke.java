@@ -156,6 +156,20 @@ public final class UiSmoke {
             });
             awaitRows(6);
             fx(() -> {
+                field.setText("pdfs");
+                field.end();
+                key(KeyCode.RIGHT,true);
+                check(field.getText().equals("pdfs from last week"), "File phrase completion");
+                field.setText("pdfs in documents");
+            });
+            awaitRows(1);
+            fx(() -> {
+                check(((Hit)list.getItems().getFirst()).item().title().equals("Release notes.pdf"), "PDF filter");
+                render(stage.getScene(), "intent");
+                field.setText("note");
+            });
+            awaitRows(6);
+            fx(() -> {
                 config.theme = "High contrast";
                 config.rowHeight = 48;
                 config.overlayWidth = 660;

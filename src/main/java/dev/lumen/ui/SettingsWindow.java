@@ -651,7 +651,7 @@ public final class SettingsWindow {
     private TitledPane buildAdvanced() {
         Label status = new Label("Export excludes secrets, commands, AI and clipboard permissions.");
         status.setWrapText(true);
-        VBox box = new VBox(12, new ReleaseSettings(stage, config, indexStore, this::applyChanges, () -> updateExit).panel(), new Separator(), check("Release idle memory after 10 seconds (first search may take longer)",
+        VBox box = new VBox(12, new ReleaseSettings(stage, config, indexStore, this::applyChanges, () -> updateExit).panel(), new Separator(), check("Pause disk search and release idle memory after 10 seconds",
                 config.releaseIdleMemory, v -> config.releaseIdleMemory = v),
                 check("Log errors only", config.errorsOnly, v -> config.errorsOnly = v),
                 button("Open log", () -> ShellLauncher.open(Config.dataDir().resolve("lumen.log").toString())),

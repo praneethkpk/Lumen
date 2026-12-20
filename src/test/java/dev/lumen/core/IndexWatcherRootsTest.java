@@ -26,7 +26,7 @@ class IndexWatcherRootsTest {
             Files.delete(a);
             Files.delete(b);
             await(() -> store.entries().stream().noneMatch(e -> e.item().path().startsWith(dir.toString())));
-        } finally { watcher.stop(); }
+        } finally { watcher.stopAndWait(); }
     }
 
     private static void await(BooleanSupplier done) throws Exception {

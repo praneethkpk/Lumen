@@ -45,6 +45,15 @@ public class CatalogSmoke {
         try (var disk = new DiskProvider(config, usage)) {
             for (int i = 0; i < 100 && disk.search("report").isEmpty(); i++) Thread.sleep(50);
             if (disk.search("report").isEmpty()) throw new AssertionError("Disk provider unavailable");
+            if (disk.status().equals("Windows Search")) {
+                disk.idle(true);
+                for (int i = 0; i < 100 && disk.status().equals("Windows Search"); i++) Thread.sleep(20);
+                if (!disk.status().contains("paused")) throw new AssertionError("Catalog did not pause");
+                long wake = System.nanoTime();
+                disk.idle(false);
+                if (disk.search("report").isEmpty()) throw new AssertionError("Lost first disk query after idle");
+                System.out.printf("First catalog reply after restart %.2f ms%n", (System.nanoTime()-wake)/1e6);
+            }
             measure(new SearchEngine(List.of(local), config, usage));
             measure(new SearchEngine(List.of(local, disk), config, usage));
         } finally {

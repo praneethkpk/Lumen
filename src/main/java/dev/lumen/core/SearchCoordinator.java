@@ -7,7 +7,7 @@ import java.util.function.Consumer;
 
 /** One request at a time per overlay. All work except delivery happens off the FX thread. */
 public final class SearchCoordinator implements AutoCloseable {
-    public record Update(List<Hit> hits, boolean complete) {}
+    public record Update(List<Hit> hits, boolean complete, FileIntent intent) {}
 
     private final SearchEngine engine;
     private final Executor delivery;
@@ -99,7 +99,7 @@ public final class SearchCoordinator implements AutoCloseable {
                 if (!changed && remaining > 0) continue;
                 if (changed) ranked = engine.merge(plan, batches);
                 changed = false;
-                Update update = new Update(ranked, remaining == 0);
+                Update update = new Update(ranked, remaining == 0, plan.query().intent());
                 if (!update.complete() && update.hits().isEmpty()) continue;
                 delivery.execute(() -> {
                     if (current == owner) sink.accept(update);

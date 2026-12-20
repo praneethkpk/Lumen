@@ -49,9 +49,53 @@ final class OverlayControls {
         return box;
     }
 
+    private static final List<String> EXAMPLES = List.of("pdfs from last week", "videos larger than 500mb",
+            "screenshots yesterday", "large pdfs in downloads", "photos this month", "files modified today");
+
+    private static String suggestion(TextField field, int scope) {
+        if ((scope != 0 && scope != 2) || field.getLength() < 2) return null;
+        String typed = field.getText();
+        for (String example : EXAMPLES)
+            if (typed.length() < example.length() && example.regionMatches(true, 0, typed, 0, typed.length()))
+                return example;
+        return null;
+    }
+
+    static boolean completeExample(TextField field, int scope) {
+        String value = suggestion(field, scope);
+        if (value == null || field.getCaretPosition() != field.getLength()) return false;
+        field.setText(value);
+        field.end();
+        return true;
+    }
+
+    static void describe(TextField field, Label footer, List<dev.lumen.core.Hit> hits, int scope,
+                         dev.lumen.core.FileIntent intent, Label emptyHint) {
+        String example = suggestion(field, scope);
+        if (intent != null && hits.isEmpty())
+            emptyHint.setText("Try a wider filter or add a folder in Settings → Search.");
+        if (example != null) footer.setText("Ctrl + →   " + example);
+        else if (intent != null) footer.setText("Local files · " + intent.label());
+        else if (!hits.isEmpty() && hits.getFirst().item().kind() == dev.lumen.core.ItemKind.APP
+                && !field.getText().isBlank()) {
+            String token = dev.lumen.core.SearchText.normalize(field.getText());
+            String name = dev.lumen.core.SearchText.normalize(hits.getFirst().item().title());
+            if (!name.contains(token)) {
+                if (dev.lumen.core.SearchText.acronym(name).startsWith(token)) footer.setText("Matched app initials");
+                else if (dev.lumen.core.FuzzyMatcher.nearWord(token, name)) footer.setText("Similar app spelling");
+            }
+        }
+        footer.setAccessibleText(footer.getText());
+    }
+
     static void onKeyPressed(KeyEvent event, Overlay overlay, TextField field, boolean composing,
                              boolean expanded, int scopes) {
         if (composing || (event.isAltDown() && event.getCode() == KeyCode.TAB)) return;
+        if (event.getCode() == KeyCode.RIGHT && event.isControlDown() && !event.isShiftDown()
+                && !event.isAltDown() && overlay.completeExample()) {
+            event.consume();
+            return;
+        }
         if (event.getCode() == KeyCode.F5) {
             overlay.requestRebuild();
             event.consume();

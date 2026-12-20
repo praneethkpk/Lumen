@@ -1,5 +1,15 @@
 # Lumen release notes
 
+## 0.3.0-beta.1
+
+- Search indexed files by type, folder, modification date and size using phrases such as `pdfs from last week`. Try **Ctrl+Right** to complete a suggested example.
+- See active filters and hints for app initials and common typos. Lumen now recognizes more partial misspellings and groups duplicate shortcut paths.
+- Favor files in the last opened folder when similar results tie.
+- Share repeated index strings and pause Windows Search when hidden. The helper restarts on demand, so Windows catalog results may follow local matches.
+- Fix multi-extension searches, preserve date arithmetic in calculator queries and improve file watcher shutdown.
+
+This beta is unsigned. [Installation and upgrade instructions](INSTALL.md).
+
 ## 0.2.0-beta.3
 
 - Windows Search reconnects after its helper exits. When the catalog is unavailable, local results remain usable. Lumen retries on a later search after a 30-second cooldown.
