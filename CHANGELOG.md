@@ -1,0 +1,16 @@
+# Lumen release notes
+
+## 0.2.0-beta.3
+
+- Windows Search reconnects after its helper exits. When the catalog is unavailable, local results remain usable. Lumen retries on a later search after a 30-second cooldown.
+- The final setup screen shows the active shortcut and example searches for your choices.
+- **Settings → Advanced → Report a bug** opens a blank GitHub report. Lumen does not attach diagnostic information automatically.
+- **Copy diagnostics** includes the hotkey registration state and the most recent uncaught error type in this session. Review the copied text before sharing.
+- For a newer manual update, **Check for updates** now links to that specific release. Switching channels clears the previous link.
+- Fixed a Windows packaging failure on machines without a JavaFX build cache.
+
+This beta is unsigned. [See installation, checksums and upgrade instructions](INSTALL.md).
+
+## 0.2.0-beta.2
+
+Introduced the per-user Windows installer, update checks, category shortcuts, document search and optional clipboard history. Improved matching for filenames containing numbers.

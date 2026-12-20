@@ -61,19 +61,23 @@ if ($FullRuntime) {
     if (-not (Test-Path (Join-Path $jmods 'javafx.controls.jmod'))) {
         $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x64' }
         $url = "https://download2.gluonhq.com/openjfx/$fxVersion/openjfx-${fxVersion}_windows-${arch}_bin-jmods.zip"
-        $zip = Join-Path $cache "openjfx-$fxVersion-jmods.zip"
+        $jmodsArchive = Join-Path $cache "openjfx-$fxVersion-jmods.zip"
         New-Item -ItemType Directory -Force $cache | Out-Null
-        if (-not (Test-Path $zip)) {
+        if (-not (Test-Path $jmodsArchive)) {
             Write-Host "Downloading JavaFX $fxVersion jmods (first build only)..."
             $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
             if ($curl) {
-                & $curl.Source --silent --show-error -L --fail --retry 2 -o $zip $url
+                & $curl.Source --silent --show-error -L --fail --retry 2 -o $jmodsArchive $url
                 if ($LASTEXITCODE -ne 0) { throw "could not download the JavaFX jmods from $url" }
             } else {
-                Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+                Invoke-WebRequest -Uri $url -OutFile $jmodsArchive -UseBasicParsing
             }
         }
-        Expand-Archive -Path $zip -DestinationPath $cache -Force
+        if ($fxVersion -eq '21.0.5' -and $arch -eq 'x64' -and
+            (Get-FileHash -LiteralPath $jmodsArchive).Hash -ne '693C04E2BF16AD26DC803D384500AAB7593921E6E3DC8AAAC3B10B0613FEAA1F') {
+            throw "Invalid JavaFX download. Check $jmodsArchive before retrying."
+        }
+        Expand-Archive -Path $jmodsArchive -DestinationPath $cache -Force
     }
     if (-not (Test-Path (Join-Path $jmods 'javafx.controls.jmod'))) {
         throw "JavaFX jmods not found in $jmods"

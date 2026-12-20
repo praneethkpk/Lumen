@@ -12,6 +12,16 @@ public class CatalogSmoke {
     public static void main(String[] args) throws Exception {
         try (var catalog = new WindowsCatalog(new Config(), null)) {
             if (!catalog.open()) throw new AssertionError("Catalog not available");
+            // Only terminate the catalog child created by this isolated smoke test.
+            var worker = ProcessHandle.current().children().filter(child -> child.info().command()
+                    .orElse("").endsWith("CatalogWorker.exe")).findFirst();
+            if (worker.isPresent()) {
+                worker.get().destroyForcibly();
+                worker.get().onExit().get(5, TimeUnit.SECONDS);
+                catalog.search("report");
+                if (!catalog.running()) throw new AssertionError("Catalog did not restart");
+                System.out.println("PASS: reconnected after worker exit");
+            }
             long[] samples = new long[40];
             int matched = 0;
             for (int i = -5; i < samples.length; i++) {

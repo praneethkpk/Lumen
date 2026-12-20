@@ -25,8 +25,8 @@ public final class DiskProvider implements Provider, AutoCloseable {
                 return;
             }
             System.err.println("[disk] Everything unavailable. Trying Windows Search.");
-            if (catalog.open()) source = catalog;
-            else System.err.println("[disk] Windows Search unavailable. Using configured roots.");
+            source = catalog;
+            if (!catalog.open()) System.err.println("[disk] Windows Search unavailable. Using configured roots.");
             checked = true;
         });
     }

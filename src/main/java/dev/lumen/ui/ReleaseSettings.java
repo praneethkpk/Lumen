@@ -32,7 +32,13 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
         ComboBox<String> channel = new ComboBox<>();
         channel.getItems().addAll("Stable", "Stable and beta");
         channel.getSelectionModel().select(config.betaUpdates ? 1 : 0);
-        channel.setOnAction(e -> config.betaUpdates = channel.getSelectionModel().getSelectedIndex() == 1);
+        Button releases = button("View releases", () -> ShellLauncher.open(Updates.RELEASES));
+        channel.setOnAction(e -> {
+            config.betaUpdates = channel.getSelectionModel().getSelectedIndex() == 1;
+            releases.setText("View releases");
+            releases.setOnAction(event -> ShellLauncher.open(Updates.RELEASES));
+            message.setText("Check for updates on the selected channel.");
+        });
         Button checkNow = new Button("Check for updates");
         Consumer<String> finish = text -> {
             message.setText(text);
@@ -40,6 +46,8 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
             channel.setDisable(false);
         };
         checkNow.setOnAction(e -> {
+            releases.setText("View releases");
+            releases.setOnAction(event -> ShellLauncher.open(Updates.RELEASES));
             boolean beta = config.betaUpdates;
             checkNow.setDisable(true);
             channel.setDisable(true);
@@ -50,7 +58,9 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
                 } else if (version == null) {
                     finish.accept("No newer release on this channel.");
                 } else if (!Updates.managed() || exit.get() == null) {
-                    finish.accept("Version " + version + " is available. Use the releases page for this build.");
+                    releases.setText("Get " + version);
+                    releases.setOnAction(event -> ShellLauncher.open(Updates.RELEASES + "/tag/v" + version));
+                    finish.accept("Update available. Download it from GitHub, then quit Lumen before installing.");
                 } else {
                     var prompt = new Alert(Alert.AlertType.CONFIRMATION,
                             "Download and verify Lumen " + version + ", then quit and open Windows Installer?",
@@ -79,15 +89,19 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
         });
         return new VBox(8, title, row("Release channel", channel),
                 check("Check GitHub on startup, at most daily", config.autoCheckUpdates, v -> config.autoCheckUpdates = v),
-                new FlowPane(6, 6, checkNow, button("View releases", () -> ShellLauncher.open(Updates.RELEASES)),
+                new FlowPane(6, 6, checkNow, releases,
+                        button("Report a bug", () -> ShellLauncher.open(
+                                "https://github.com/praneethkpk/Lumen/issues/new?template=beta.yml")),
                         button("Copy diagnostics", () -> {
                             var data = new javafx.scene.input.ClipboardContent();
                             data.putString("Lumen " + Updates.VERSION + "\nWindows " + System.getProperty("os.version")
                                     + " " + System.getProperty("os.arch") + "\nJava " + Runtime.version()
+                                    + "\nLast uncaught error " + dev.lumen.util.Log.lastFailure()
+                                    + "\nHotkey registered " + dev.lumen.platform.HotkeyManager.currentStatus().registered()
                                     + "\nIndexed items " + indexStore.size() + "\nHeap MiB "
                                     + (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1048576);
                             javafx.scene.input.Clipboard.getSystemClipboard().setContent(data);
-                            message.setText("Copied versions, index count and heap size. No paths, queries or logs.");
+                            message.setText("Diagnostics copied. Review before sharing. No paths, queries or logs.");
                         })), message);
     }
 

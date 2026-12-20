@@ -55,7 +55,13 @@ final class WindowsCatalog implements Provider, AutoCloseable {
             $connection.Close()
             """;
 
+    // Only the serial disk worker opens or reconnects. No polling while idle.
+    private long retryAfter;
+    private int failures;
+
     boolean open() {
+        if (running()) return true;
+        if (retryAfter != 0 && System.nanoTime() - retryAfter < 0) return false;
         if (closed) return false;
         try {
             Path location = Path.of(WindowsCatalog.class.getProtectionDomain().getCodeSource().getLocation().toURI());
@@ -71,11 +77,15 @@ final class WindowsCatalog implements Provider, AutoCloseable {
             if (closed) { close(); return false; }
             input = process.inputReader(StandardCharsets.US_ASCII);
             output = process.outputWriter(StandardCharsets.US_ASCII);
-            if ("ready".equals(input.readLine())) return true;
+            if ("ready".equals(input.readLine()) && !closed) {
+                failures = 0;
+                return true;
+            }
         } catch (java.net.URISyntaxException | IOException | RuntimeException ignored) {
             // Unsupported or disabled Windows Search.
         }
-        close();
+        disconnect();
+        retryAfter = System.nanoTime() + 30_000_000_000L;
         return false;
     }
 
@@ -95,16 +105,25 @@ final class WindowsCatalog implements Provider, AutoCloseable {
 
     public List<Hit> search(SearchQuery query) {
         String statement = sql(query, config.maxResults);
-        if (closed || statement == null) return List.of();
+        if (closed || statement == null || (!running() && !open())) return List.of();
         List<Hit> hits = new ArrayList<>();
         try {
             output.write(Base64.getEncoder().encodeToString(statement.getBytes(StandardCharsets.UTF_8)));
             output.newLine();
             output.flush();
+            boolean failed = false;
             // Drain cancelled replies so that rows never leak into the next query.
             for (String line; (line = input.readLine()) != null;) {
-                if (line.equals(".")) return hits;
-                if (line.equals("error") || Thread.currentThread().isInterrupted()) continue;
+                if (line.equals(".")) {
+                    if (!failed) failures = 0;
+                    return failed ? List.of() : hits;
+                }
+                if (line.equals("error")) {
+                    failed = true;
+                    if (++failures >= 3) break;
+                    continue;
+                }
+                if (Thread.currentThread().isInterrupted()) continue;
                 String path = new String(Base64.getDecoder().decode(line.substring(1)), StandardCharsets.UTF_8);
                 Hit hit = DiskProvider.score(config, usage, query, path, line.startsWith("D"), true);
                 if (hit != null) hits.add(hit);
@@ -112,15 +131,23 @@ final class WindowsCatalog implements Provider, AutoCloseable {
         } catch (IOException | RuntimeException ignored) {
             // A disconnected worker must never be reused with a partial response.
         }
-        close();
+        disconnect();
         return List.of();
     }
 
-    boolean running() { return !closed && process != null && process.isAlive(); }
+    boolean running() {
+        Process child = process;
+        return !closed && child != null && child.isAlive();
+    }
 
     public void close() {
         closed = true;
+        disconnect();
+    }
+
+    private void disconnect() {
         Process child = process;
         if (child != null) child.destroyForcibly();
+        process = null;
     }
 }

@@ -85,9 +85,15 @@ public final class Log {
         } : listener;
     }
 
+    private static volatile String lastFailure = "None this session";
+
+    public static String lastFailure() { return lastFailure; }
+
     private static void installCrashHandler() {
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             try {
+                // Class names only. Exception messages may contain private filenames.
+                lastFailure = error.getClass().getSimpleName();
                 System.err.println("[crash] uncaught on " + thread.getName()
                         + ": " + error);
                 error.printStackTrace(System.err);

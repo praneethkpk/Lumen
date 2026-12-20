@@ -2,7 +2,7 @@
 
 Press **Alt+Space** to find apps, files, folders and open windows. Type a few letters, choose a result with the arrow keys and press **Enter**. You can also calculate expressions and convert units without leaving the search bar.
 
-**[Download Lumen 0.2.0-beta.2 for Windows 11 x64 (ZIP)](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.2/lumen-0.2.0-beta.2-windows-x64.zip)** · [Windows installer (MSI)](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.2/lumen-0.2.0-beta.2-windows-x64.msi) · [Install help and checksums](INSTALL.md)
+**[Download Lumen 0.2.0-beta.3 for Windows 11 x64 (ZIP)](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.3/lumen-0.2.0-beta.3-windows-x64.zip)** · [Windows installer (MSI)](https://github.com/praneethkpk/Lumen/releases/download/v0.2.0-beta.3/lumen-0.2.0-beta.3-windows-x64.msi) · [Install help and checksums](INSTALL.md)
 
 This public beta is **unsigned**. Windows may show an unknown publisher or SmartScreen warning. If Windows blocks the app, leave protection enabled and wait for a signed release.
 
@@ -31,11 +31,13 @@ If **Alt+Space** is already in use, check the tray icon for the active shortcut.
 
 **Updates are manual in this beta.** Check [GitHub Releases](https://github.com/praneethkpk/Lumen/releases) for new versions or use **Settings → Advanced → Check for updates**.
 
+[What changed in this beta](CHANGELOG.md)
+
 ## Privacy and feedback
 
 Local search uses an index on your PC. Opening a web search sends the query to the selected search engine. Clipboard recording and AI are off by default. If you enable AI, a prefixed prompt can be sent after a typing pause, before you press Enter.
 
-[Report a problem](https://github.com/praneethkpk/Lumen/issues/new?template=beta.yml) with the app version, Windows build and steps to reproduce. Please remove personal filenames, clipboard contents and secrets from screenshots and reports.
+Use **Settings → Advanced → Report a bug** or [report a problem](https://github.com/praneethkpk/Lumen/issues/new?template=beta.yml) with the app version, Windows build and steps to reproduce. Please remove personal filenames, clipboard contents and secrets from screenshots and reports.
 
 ## Run the development build
 

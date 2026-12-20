@@ -126,9 +126,14 @@ public final class SettingsWindow {
                 config.diskSearch, v -> config.diskSearch = v);
         beyond.disableProperty().bind(appsOnly.selectedProperty());
         VBox locations = new VBox(12, appsOnly, rootsField, add, beyond);
-        VBox finish = new VBox(18, new Label("Type a name to search. Use ↑ and ↓ to select, then Enter to open."),
-                new Label("Ctrl P previews a result. Ctrl K shows actions. Press ? for all shortcuts."),
-                new Label("Change these choices at any time with Ctrl + comma."));
+        Label shortcut = new Label();
+        shortcut.setWrapText(true);
+        Label example = new Label();
+        example.setWrapText(true);
+        VBox finish = new VBox(18, shortcut, example,
+                new Label("Try 18 * 24 or 10 km to mi. Press Enter to copy the answer."),
+                new Label("Ctrl + K opens actions. Ctrl + P previews the selection."),
+                new Label("Press Ctrl + comma for settings or ? for shortcuts."));
         var pages = List.of(keyboard, locations, finish);
         var headings = List.of("Choose your shortcut", "Choose where to search", "Ready to search");
         Button next = new Button("Next");
@@ -142,6 +147,13 @@ public final class SettingsWindow {
             int page = current[0];
             step.setText("Lumen   /   " + (page + 1) + " of 3");
             heading.setText(headings.get(page));
+            if (page == 2) {
+                var active = HotkeyManager.currentStatus();
+                shortcut.setText(active.registered() ? "Open Lumen with " + active.label() + "."
+                        : "Open Lumen from the tray. Check Settings → General for shortcut status.");
+                example.setText(appsOnly.isSelected() ? "Try notepad to find an app. Personal folders and disk search are off."
+                        : "Try notepad for apps or report ext:pdf for files. Results appear as folders are indexed.");
+            }
             content.setContent(pages.get(page));
             content.setVvalue(0);
             back.setDisable(page == 0);
