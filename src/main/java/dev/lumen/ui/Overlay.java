@@ -317,7 +317,6 @@ public final class Overlay {
         Label clear = new Label("×");
         clear.getStyleClass().add("clear-button");
         clear.setVisible(false);
-        // Reserve the clear button width so typing does not resize the text field.
         clear.setOnMousePressed(event -> {
             field.clear();
             field.requestFocus();
@@ -454,6 +453,8 @@ public final class Overlay {
                 field.notifyAccessibleAttributeChanged(javafx.scene.AccessibleAttribute.HELP);
             }
             if (preview.isShowing() && selected != null) preview.showPreview(selected);
+            // Don't restyle both footer buttons during the transient reset between batches.
+            if (selected == null && pendingSearch) return;
             enterAction.setText(selected == null ? "Open" : ResultCell.actionLabel(selected.item()));
             actionButton.setDisable(selected == null);
             previewButton.setDisable(selected == null);
@@ -478,7 +479,7 @@ public final class Overlay {
     }
 
     void togglePreview() {
-        if (!body.isManaged()) return;
+        if (!body.isManaged() || (!preview.isShowing() && list.getSelectionModel().getSelectedItem() == null)) return;
         closeActions();
         if (preview.isShowing()) preview.hide();
         else preview.showPreview(list.getSelectionModel().getSelectedItem());
@@ -607,8 +608,7 @@ public final class Overlay {
 
     private void refresh(boolean resetSelection) {
         if (composing) return;
-        // Delivery is queued on the FX thread. Start matching while this turn
-        // invalidates the previous selection and updates the placeholder.
+        // FX delivery runs after this turn clears the previous Enter target.
         coordinator.submit(query(), update -> {
             pendingSearch = !update.complete();
             if (firstBatch || !list.getItems().equals(update.hits())) applyResults(update.hits(), update.intent());
@@ -628,7 +628,6 @@ public final class Overlay {
         pendingReveal = null;
         if (resetSelection) {
             manualSelection = false;
-            // A fast Enter must never launch the preceding query's result.
             list.getItems().clear();
 
             emptyTitle.setText("Searching…");
@@ -652,6 +651,9 @@ public final class Overlay {
         }
 
         if (hits.isEmpty()) {
+            actionButton.setDisable(true);
+            previewButton.setDisable(true);
+            enterAction.setText("Open");
             emptyTitle.setText(field.getText().isBlank() ? "Start typing to search" : "No results");
             emptyHint.setText(scope() == 0 ? "Press ? in an empty search bar for shortcuts."
                     : "Press Ctrl 1 to search all categories.");

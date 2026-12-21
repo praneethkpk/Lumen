@@ -163,6 +163,8 @@ public final class UiSmoke {
                 field.setText("pdfs in documents");
                 check(list.getItems().isEmpty() && list.getSelectionModel().getSelectedItem() == null,
                         "Rapid edits must immediately invalidate the old Enter target");
+                key(KeyCode.P,true);
+                check(!stage.getScene().lookup(".result-preview").isVisible(), "No stale preview while matching");
             });
             awaitRows(1);
             fx(() -> {
