@@ -36,6 +36,17 @@ class FileIntentTest {
         assertTrue(q.accepts(entry("a.pdf", 100_000_000, "2026-03-09T03:59:59Z")));
     }
 
+    @Test void calendarYearsAndRollingDaysUseLocalMidnight() {
+        var range = parse("images from last 2 days");
+        assertTrue(range.tokens().isEmpty());
+        assertEquals(47 * 3600000L, range.intent().until() - range.intent().from());
+        assertTrue(parse("photos past 7 days").accepts(entry("a.jpg",1,"2026-03-03T05:00:00Z")));
+        assertFalse(parse("photos past 7 days").accepts(entry("a.jpg",1,"2026-03-03T04:59:59Z")));
+        assertTrue(parse("pdfs last year").accepts(entry("a.pdf",1,"2026-01-01T04:59:59Z")));
+        assertFalse(parse("pdfs this year").accepts(entry("a.pdf",1,"2026-01-01T04:59:59Z")));
+        assertNull(parse("past 0 days").intent());
+    }
+
     @Test void strictSizeBoundsAndExtensionAlternatives() {
         var q = parse("videos larger than 500 MB");
         assertFalse(q.accepts(entry("movie.mp4",500000000,Instant.EPOCH.toString())));
@@ -69,6 +80,28 @@ class FileIntentTest {
         restored.load();
         assertTrue(parse("pdfs size:>4b").accepts(restored.entries().getFirst()));
         assertEquals(5,restored.entries().getFirst().item().attributes().bytes());
+    }
+
+    @Test void datePrefilterTracksSnapshotReplacementAndIgnoresLegacyRows() {
+        var store = new IndexStore(root.resolve("dates.json"));
+        var config = new Config();
+        var usage = new UsageStore(root.resolve("usage.json"));
+        try {
+            var provider = new IndexProvider(store,usage,config);
+            var engine = new SearchEngine(List.of(provider),config,usage);
+            assertNull(engine.plan("last 7 days").query().recentHours());
+            assertNotNull(engine.plan("last year").query().intent());
+            var q = parse("screenshots past 2 days");
+            var current = entry("Screenshot.png",5,"2026-03-08T05:00:00Z").item();
+            var old = entry("Screenshot2.png",5,"2026-03-08T04:59:59Z").item();
+            var legacy = IndexItem.file("Screenshot3.png","Screenshot3.png","Docs");
+            store.replace(List.of(legacy));
+            assertTrue(provider.search(q).isEmpty());
+            store.replace(List.of(old,legacy,current));
+            assertEquals(List.of(current), provider.search(q).stream().map(Hit::item).toList());
+            store.replace(List.of(old));
+            assertTrue(provider.search(q).isEmpty());
+        } finally { usage.shutdown(); }
     }
 
     @Test void routingRankingAndDuplicateShortcuts() {

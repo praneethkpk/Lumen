@@ -15,8 +15,8 @@ public record FileIntent(long from, long until, long minimum, long maximum, Stri
             "spreadsheets", List.of("xls","xlsx","ods","csv"));
     private static final Pattern SIZE = Pattern.compile("(\\d{1,15}(?:\\.\\d{1,6})?)(b|kb|mb|gb|tb|kib|mib|gib)");
     private static final Set<String> LOCATIONS = Set.of("downloads","documents","desktop","pictures","videos","music");
-    private static final Set<String> DATES = Set.of("today","yesterday","last week","this week","last month","this month");
-    private static final Set<String> SIGNALS = Set.of("today","yesterday","week","month","larger","smaller","over","under","large","in");
+    private static final Set<String> DATES = Set.of("today","yesterday","last week","this week","last month","this month","last year","this year");
+    private static final Set<String> SIGNALS = Set.of("today","yesterday","week","month","year","days","larger","smaller","over","under","large","in");
 
     public boolean accepts(IndexItem file) {
         var attr = file.attributes();
@@ -24,6 +24,12 @@ public record FileIntent(long from, long until, long minimum, long maximum, Stri
                 && minimum == 0 && maximum == Long.MAX_VALUE;
         return attr.bytes() >= minimum && attr.bytes() <= maximum
                 && attr.modifiedMillis() >= from && attr.modifiedMillis() < until;
+    }
+
+    static boolean dayRange(List<String> words, int start) {
+        return start + 2 < words.size() && words.get(start+2).equals("days")
+                && (words.get(start).equals("past") || words.get(start).equals("last"))
+                && words.get(start+1).matches("[1-9][0-9]{0,3}");
     }
 
     static SearchQuery interpret(SearchQuery q, Clock clock) {
@@ -64,19 +70,28 @@ public record FileIntent(long from, long until, long minimum, long maximum, Stri
             int start = i;
             if (word.equals("from") || word.equals("modified")) i++;
             if (i < words.size()) {
+                boolean rolling = dayRange(words, i);
+                int days = rolling ? Integer.parseInt(words.get(i+1)) : 0;
                 String date = words.get(i);
+                if (rolling) {
+                    date += " " + days + " days";
+                    i += 2;
+                }
                 if (date.startsWith("modified:")) date = date.substring(9).replace('-', ' ');
                 if ((date.equals("last") || date.equals("this")) && i+1<words.size())
                     date += " " + words.get(++i);
-                if (DATES.contains(date) && (words.size()>1 || word.startsWith("modified:") || q.hasFilters())) {
+                if (rolling || DATES.contains(date) && (words.size()>1 || word.startsWith("modified:") || q.hasFilters())) {
                     if (clock == null) clock = Clock.systemDefaultZone();
                     LocalDate day = LocalDate.now(clock);
-                    LocalDate first = date.endsWith("month") ? day.withDayOfMonth(1)
+                    LocalDate first = rolling ? day.minusDays(days-1L)
+                            : date.endsWith("year") ? day.withDayOfYear(1)
+                            : date.endsWith("month") ? day.withDayOfMonth(1)
                             : date.endsWith("week") ? day.minusDays(day.getDayOfWeek().getValue()-1) : day;
                     LocalDate end;
-                    if (date.startsWith("last") || date.equals("yesterday")) {
+                    if (!rolling && (date.startsWith("last") || date.equals("yesterday"))) {
                         end = first;
-                        first = date.endsWith("month") ? first.minusMonths(1)
+                        first = date.endsWith("year") ? first.minusYears(1)
+                                : date.endsWith("month") ? first.minusMonths(1)
                                 : date.endsWith("week") ? first.minusWeeks(1) : first.minusDays(1);
                     } else end = day.plusDays(1);
                     from = Math.max(from, first.atStartOfDay(clock.getZone()).toInstant().toEpochMilli());

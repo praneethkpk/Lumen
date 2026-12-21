@@ -123,7 +123,8 @@ public final class SearchEngine {
                     && config.contentEnabled && !config.disabledProviders.contains(p.id())).toList());
         }
         boolean calendar = parsed.tokens().size() >= 2 && parsed.tokens().getFirst().equals("last")
-                && (parsed.tokens().get(1).equals("week") || parsed.tokens().get(1).equals("month"));
+                && (parsed.tokens().get(1).equals("week") || parsed.tokens().get(1).equals("month")
+                    || parsed.tokens().get(1).equals("year") || FileIntent.dayRange(parsed.tokens(), 0));
         Route route = calendar ? null : route(parsed);
         SearchQuery query = route == null ? parsed : route.query();
         if (route != null && query.recentHours() == null

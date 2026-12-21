@@ -10,8 +10,6 @@ internal static class CatalogWorker {
                 db.Open();
                 using (var cmd = db.CreateCommand()) {
                     cmd.CommandTimeout = 2;
-                    cmd.CommandText = "SELECT TOP 1 System.ItemUrl FROM SYSTEMINDEX";
-                    using (var probe = cmd.ExecuteReader()) {}
                     Console.WriteLine("ready");
                     string line;
                     while ((line = Console.ReadLine()) != null) {

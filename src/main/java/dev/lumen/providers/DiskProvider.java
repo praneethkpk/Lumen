@@ -64,7 +64,7 @@ public final class DiskProvider implements Provider, AutoCloseable {
     public int minQueryLength() { return 2; }
     public long timeoutMillis() {
         // Local results are delivered independently while a sleeping catalog starts.
-        return catalog != null && source == catalog && !catalog.running() ? 1200 : 40;
+        return catalog != null && source == catalog && !catalog.warm() ? 1200 : 40;
     }
     public List<Hit> search(String raw) { return search(SearchQuery.parse(raw)); }
 

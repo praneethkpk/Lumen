@@ -95,6 +95,8 @@ Use the All or Files category. These English phrases use the local filename inde
 | Type | Results |
 | --- | --- |
 | `pdfs from last week` | PDFs modified in the previous Monday–Sunday period |
+| `images past 7 days` | Images modified today or in the preceding six local calendar days |
+| `pdfs last year` | PDFs modified during the previous calendar year |
 | `screenshots yesterday` | Images with “screenshot” in the name or path, modified yesterday |
 | `videos larger than 500mb` | Videos strictly above 500,000,000 bytes |
 | `large pdfs in downloads` | PDFs of at least 100 MB under a Downloads folder |

@@ -19,11 +19,15 @@ public class MemoryComparison {
         var usage = new UsageStore(Path.of("target/compare/memory-usage.json"));
         var store = new IndexStore(Path.of("target/compare/memory-index.json"));
         int count = args.length == 0 ? 120_000 : Integer.parseInt(args[0]);
+        boolean metadata = Boolean.getBoolean("metadata");
+        long now = System.currentTimeMillis();
         var items = new ArrayList<>(SyntheticCorpus.build());
         for (int i = items.size(); i < count; i++) {
             String folder = "folder" + i % 200;
             String name = "report " + i + (i % 3 == 0 ? ".pdf" : ".txt");
-            items.add(IndexItem.file(name, "C:\\Users\\me\\Documents\\" + folder + "\\" + name, folder));
+            String path = "C:\\Users\\me\\Documents\\" + folder + "\\" + name;
+            items.add(metadata ? new IndexItem(name, folder, path, ItemKind.FILE,
+                    new IndexItem.Attributes(i * 3001L, now - 1000L * i)) : IndexItem.file(name, path, folder));
         }
         store.replace(items);
         items.clear();
