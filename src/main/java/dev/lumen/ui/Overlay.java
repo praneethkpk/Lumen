@@ -591,10 +591,8 @@ public final class Overlay {
     }
 
     private void clearError() {
+        if (!errorBanner.isVisible()) return;
         errorTimer.stop();
-        if (!errorBanner.isVisible()) {
-            return;
-        }
         errorBanner.setManaged(false);
         errorBanner.setVisible(false);
         resize();
@@ -608,7 +606,6 @@ public final class Overlay {
 
     private void refresh(boolean resetSelection) {
         if (composing) return;
-        // FX delivery runs after this turn clears the previous Enter target.
         coordinator.submit(query(), update -> {
             pendingSearch = !update.complete();
             if (firstBatch || !list.getItems().equals(update.hits())) applyResults(update.hits(), update.intent());
@@ -632,8 +629,8 @@ public final class Overlay {
 
             emptyTitle.setText("Searching…");
             emptyHint.setText("");
-            resultCount.setText("");
-            footerRight.setText("Searching…");
+            resultCount.setVisible(false);
+            footerRight.setVisible(false);
         }
     }
 
@@ -658,6 +655,8 @@ public final class Overlay {
             emptyHint.setText(scope() == 0 ? "Press ? in an empty search bar for shortcuts."
                     : "Press Ctrl 1 to search all categories.");
         }
+        resultCount.setVisible(true);
+        footerRight.setVisible(true);
         resultCount.setText(hits.size() + (hits.size() == 1 ? " result" : " results"));
         if (!list.getItems().equals(hits)) list.getItems().setAll(hits);
         if (!hits.isEmpty()) {

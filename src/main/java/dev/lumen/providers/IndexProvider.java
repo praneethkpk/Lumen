@@ -102,6 +102,13 @@ public final class IndexProvider implements Provider {
     private long cachedUsage;
     private int cachedLimit;
 
+    /** Limit inline work to simple searches over a bounded in-memory snapshot.
+     * Broad filters, longer queries and larger indexes keep independent worker deadlines. */
+    public boolean canRunInline(SearchQuery query) {
+        return query.tokens().size() == 1 && !query.hasFilters() && query.raw().length() <= 64
+                && store.size() <= 250_000;
+    }
+
     /** Only immutable results from this exact index, usage revision and limit are reusable. */
     public List<Hit> cached(SearchQuery query) {
         if (query.intent() != null || query.recentHours() != null || query.raw().length() > 128 || query.isEmpty())
@@ -126,7 +133,7 @@ public final class IndexProvider implements Provider {
         SearchSnapshot snapshot = store.snapshot();
         int limit = Math.min(config.maxResults * 3, 400);
         if (query.intent() != null || query.recentHours() != null || query.raw().length() > 128 || query.isEmpty())
-            return scan(query, snapshot, limit);
+            return scan(query, snapshot, limit, 0);
         long revision = usage.revision();
         synchronized (recent) {
             if (cachedIndex.get() != snapshot || cachedUsage != revision || cachedLimit != limit) {
@@ -138,7 +145,10 @@ public final class IndexProvider implements Provider {
             var previous = lookup(query);
             if (previous != null) return previous;
         }
-        List<Hit> hits = List.copyOf(scan(query, snapshot, limit));
+        long deadline = canRunInline(query) ? System.nanoTime() + timeoutMillis() * 1_000_000L : 0;
+        var matches = scan(query, snapshot, limit, deadline);
+        if (matches == null) return List.of(); // Deadline expired. Do not cache a partial scan.
+        List<Hit> hits = List.copyOf(matches);
         synchronized (recent) {
             if (!Thread.currentThread().isInterrupted() && cachedIndex.get() == snapshot
                     && cachedUsage == revision && cachedLimit == limit) {
@@ -149,7 +159,7 @@ public final class IndexProvider implements Provider {
         return hits;
     }
 
-    private List<Hit> scan(SearchQuery query, SearchSnapshot snapshot, int limit) {
+    private List<Hit> scan(SearchQuery query, SearchSnapshot snapshot, int limit, long deadline) {
         List<String> tokens = query.tokens();
 
         Integer recentHours = query.recentHours();
@@ -194,6 +204,8 @@ public final class IndexProvider implements Provider {
         String canonical = tokens.size() == 1 ? SynonymRegistry.getCanonical(tokens.getFirst()) : null;
         for (int blockIndex = 0; blockIndex < snapshot.blocks().size(); blockIndex++) {
             if (blockIndex % SearchSnapshot.GROUP_SIZE == 0) {
+                if (Thread.currentThread().isInterrupted()) return List.of();
+                if (deadline != 0 && System.nanoTime() - deadline >= 0) return null;
                 var group = snapshot.groupAt(blockIndex);
                 if (!group.hasApps()) {
                     int nextBoost = boosts.nextSetBit(blockIndex);

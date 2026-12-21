@@ -66,12 +66,13 @@ public final class SearchCoordinator implements AutoCloseable {
             int local = 0;
             for (Provider p : plan.providers()) {
                 if (current != owner) return;
-                // Cache reads run on the query thread. No provider task or timeout is needed
-                // on a hit. Other local providers still participate before first delivery.
+                // Already on a cancellable query thread. Let the in-memory index handle
+                // cache hits and misses in one pass, without a second task on a miss.
                 if (p instanceof dev.lumen.providers.IndexProvider index) {
-                    var cached = index.cached(plan.query());
-                    if (cached != null) {
-                        if (!cached.isEmpty()) batches.put(p, cached);
+                    var hits = index.canRunInline(plan.query()) ? engine.run(plan, p) : index.cached(plan.query());
+                    if (current != owner) return;
+                    if (hits != null) {
+                        if (!hits.isEmpty()) batches.put(p, hits);
                         continue;
                     }
                 }

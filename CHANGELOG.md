@@ -1,5 +1,13 @@
 # Lumen release notes
 
+## 0.4.0-beta.2
+
+### Search responsiveness
+
+- Simple local searches now check the index cache and compute missing results on the same background thread.
+- The results count and footer keep their layout while the next results arrive.
+- Rapid edits invalidate stale selections, including late results from a previous search.
+
 ## 0.4.0-beta.1
 
 ### File sharing and update controls

@@ -69,6 +69,45 @@ class SearchCoordinatorTest {
         assertNull(index.cached(q));
     }
 
+    @Test void coldIndexSearchMergesWithLateResultsAndNeverPublishesStaleSelection() throws Exception {
+        var store = new IndexStore(dir.resolve("cold.json"));
+        store.replace(List.of(IndexItem.app("Editor", "editor.exe"), IndexItem.app("Paint", "paint.exe")));
+        var index = new dev.lumen.providers.IndexProvider(store, usage, new Config());
+        var q = SearchQuery.parse("editor");
+        assertNull(index.cached(q));
+        assertTrue(index.canRunInline(q));
+        for (String text : List.of("", "edit notes", "edit ext:txt", "recent:3h", "x".repeat(65)))
+            assertFalse(index.canRunInline(SearchQuery.parse(text)), text);
+
+        var gate = new CountDownLatch(1);
+        var updates = new LinkedBlockingQueue<SearchCoordinator.Update>();
+        var deliveries = new LinkedBlockingQueue<Runnable>();
+        start(deliveries::add, index, new Source("slow", true, 5000, text -> {
+            try { gate.await(); } catch (InterruptedException ignored) { return List.of(); }
+            return List.of(hit("Late", 1));
+        }));
+        try {
+            coordinator.submit("editor", updates::add);
+            var stale = deliveries.poll(2, TimeUnit.SECONDS);
+            assertNotNull(stale);
+            coordinator.submit("paint", updates::add);
+            stale.run();
+            assertTrue(updates.isEmpty());
+            var fresh = deliveries.poll(2, TimeUnit.SECONDS);
+            assertNotNull(fresh);
+            fresh.run();
+            var first = updates.remove();
+            assertFalse(first.complete());
+            assertEquals("Paint", first.hits().getFirst().item().title());
+        } finally { gate.countDown(); }
+        var last = deliveries.poll(2, TimeUnit.SECONDS);
+        assertNotNull(last);
+        last.run();
+        var merged = updates.remove();
+        assertTrue(merged.complete());
+        assertEquals(2, merged.hits().size());
+    }
+
     @Test void localResultsArriveBeforeSlowProviderAndMergeByStableId() throws Exception {
         var release = new CountDownLatch(1);
         var updates = new LinkedBlockingQueue<SearchCoordinator.Update>();
