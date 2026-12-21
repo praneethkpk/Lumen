@@ -1,5 +1,13 @@
 # Lumen release notes
 
+## 0.3.0-beta.2
+
+### Search improvements
+
+- Local matching starts while Lumen updates the search window. Windows Search reconnects without an extra catalog query.
+- Date filters skip unrelated files earlier. Try `screenshots yesterday`, `images past 7 days` or `pdfs last year`.
+- Type `files Budget in dow` and press **Ctrl+Right** to complete the folder filter while keeping your search terms.
+
 ## 0.3.0-beta.1
 
 - Search indexed files by type, folder, modification date and size using phrases such as `pdfs from last week`. Try **Ctrl+Right** to complete a suggested example.

@@ -161,6 +161,8 @@ public final class UiSmoke {
                 key(KeyCode.RIGHT,true);
                 check(field.getText().equals("pdfs from last week"), "File phrase completion");
                 field.setText("pdfs in documents");
+                check(list.getItems().isEmpty() && list.getSelectionModel().getSelectedItem() == null,
+                        "Rapid edits must immediately invalidate the old Enter target");
             });
             awaitRows(1);
             fx(() -> {

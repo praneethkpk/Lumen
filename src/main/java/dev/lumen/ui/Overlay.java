@@ -88,7 +88,7 @@ public final class Overlay {
     private final Stage stage;
     private final SearchEngine engine;
     private final SearchCoordinator coordinator;
-    private boolean pendingSearch;
+    private boolean pendingSearch, firstBatch;
     private Boolean pendingReveal;
     private boolean manualSelection;
     private final UsageStore usage;
@@ -317,7 +317,7 @@ public final class Overlay {
         Label clear = new Label("×");
         clear.getStyleClass().add("clear-button");
         clear.setVisible(false);
-        clear.setManaged(false);
+        // Reserve the clear button width so typing does not resize the text field.
         clear.setOnMousePressed(event -> {
             field.clear();
             field.requestFocus();
@@ -342,7 +342,6 @@ public final class Overlay {
         field.textProperty().addListener((obs, old, value) -> {
             boolean hasText = value != null && !value.isEmpty();
             clear.setVisible(hasText);
-            clear.setManaged(hasText);
             closeActions();
             clearError();
             if (!composing) refresh(true);
@@ -608,8 +607,24 @@ public final class Overlay {
 
     private void refresh(boolean resetSelection) {
         if (composing) return;
+        // Delivery is queued on the FX thread. Start matching while this turn
+        // invalidates the previous selection and updates the placeholder.
+        coordinator.submit(query(), update -> {
+            pendingSearch = !update.complete();
+            if (firstBatch || !list.getItems().equals(update.hits())) applyResults(update.hits(), update.intent());
+            firstBatch = false;
+            if (!stage.isShowing() && field.getText().isEmpty()) {
+                root.applyCss();
+                root.layout();
+            }
+            if (pendingReveal != null && !update.hits().isEmpty()) {
+                boolean reveal = pendingReveal;
+                pendingReveal = null;
+                activate(reveal);
+            }
+        });
         updateVisibility();
-        pendingSearch = true;
+        pendingSearch = firstBatch = true;
         pendingReveal = null;
         if (resetSelection) {
             manualSelection = false;
@@ -621,19 +636,6 @@ public final class Overlay {
             resultCount.setText("");
             footerRight.setText("Searching…");
         }
-        coordinator.submit(query(), update -> {
-            pendingSearch = !update.complete();
-            if (!list.getItems().equals(update.hits()) || update.complete()) applyResults(update.hits(), update.intent());
-            if (!stage.isShowing() && field.getText().isEmpty()) {
-                root.applyCss();
-                root.layout();
-            }
-            if (pendingReveal != null && !update.hits().isEmpty()) {
-                boolean reveal = pendingReveal;
-                pendingReveal = null;
-                activate(reveal);
-            }
-        });
     }
 
     private void applyResults(List<Hit> hits, dev.lumen.core.FileIntent intent) {

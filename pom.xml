@@ -6,7 +6,7 @@
 
   <groupId>dev.lumen</groupId>
   <artifactId>lumen</artifactId>
-  <version>0.3.0-beta.1</version>
+  <version>0.3.0-beta.2</version>
   <name>Lumen</name>
   <description>A fast, native launcher and file search overlay for Windows.</description>
 

@@ -71,7 +71,8 @@ public class MemoryComparison {
             if (new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command)
                     .inheritIO().start().waitFor() != 0) throw new AssertionError("Cannot read counters");
             if (idle) {
-                var result = new java.util.concurrent.CompletableFuture<Long>();
+                var result = new java.util.concurrent.CompletableFuture<long[]>();
+                long[] typed = new long[1];
                 fx(() -> {
                     var scene = stage.getScene();
                     long start = System.nanoTime();
@@ -80,13 +81,17 @@ public class MemoryComparison {
                         if (after != null) Platform.runLater(() -> {
                             scene.getRoot().applyCss();
                             scene.getRoot().layout();
-                            result.complete(System.nanoTime() - start);
+                            long end = System.nanoTime();
+                            result.complete(new long[]{end - start, end - typed[0]});
                         });
                     });
-                    ((TextField)scene.lookup(".search-field")).setText("chrome");
+                    TextField field = (TextField) scene.lookup(".search-field");
+                    typed[0] = System.nanoTime();
+                    field.setText("chrome");
                 });
-                System.out.printf("First local layout after idle %.2f ms%n",
-                        result.get(5, java.util.concurrent.TimeUnit.SECONDS) / 1e6);
+                long[] times = result.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                System.out.printf("First local layout after idle %.2f ms (including lookup), field to layout %.2f ms%n",
+                        times[0] / 1e6, times[1] / 1e6);
             }
         } finally {
             if (overlay != null) fx(overlay::shutdown);
