@@ -2,7 +2,7 @@
 
 Press **Alt+Space** to find apps, files, folders and open windows. Type a few letters, choose a result with the arrow keys and press **Enter**. You can also calculate expressions and convert units without leaving the search bar.
 
-**[Download Lumen 0.3.0-beta.2 for Windows 11 x64 (ZIP)](https://github.com/praneethkpk/Lumen/releases/download/v0.3.0-beta.2/lumen-0.3.0-beta.2-windows-x64.zip)** · [Windows installer (MSI)](https://github.com/praneethkpk/Lumen/releases/download/v0.3.0-beta.2/lumen-0.3.0-beta.2-windows-x64.msi) · [Install help and checksums](INSTALL.md)
+**[Download Lumen 0.4.0-beta.1 for Windows 11 x64 (ZIP)](https://github.com/praneethkpk/Lumen/releases/download/v0.4.0-beta.1/lumen-0.4.0-beta.1-windows-x64.zip)** · [Windows installer (MSI)](https://github.com/praneethkpk/Lumen/releases/download/v0.4.0-beta.1/lumen-0.4.0-beta.1-windows-x64.msi) · [Install help and checksums](INSTALL.md)
 
 This public beta is **unsigned**. Windows may show an unknown publisher or SmartScreen warning. If Windows blocks the app, leave protection enabled and wait for a signed release.
 

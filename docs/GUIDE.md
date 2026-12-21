@@ -259,3 +259,10 @@ The script fails loudly and prints `VERIFY PASSED` only when everything is green
 See [docs/ARCHITECTURE.md](ARCHITECTURE.md) for the design rationale,
 [docs/REFERENCE-PATTERNS.md](REFERENCE-PATTERNS.md) for which patterns were borrowed from
 [quick-search](https://github.com/teja2495/quick-search) and why.
+
+## Drag files, pause updates and export diagnostics
+
+- Drag a file or folder from the results into an app that accepts files. Lumen requests a copy and leaves the original in place.
+- In Settings → Advanced, pause update checks without losing the previous daily check preference.
+- Export a diagnostics ZIP with system information and selected settings. Review it before sharing. Lumen excludes raw logs, paths, queries and API keys.
+- Repeat searches can reuse local results while Windows Search reconnects. Changes to the index, usage or result limit invalidate the cache.

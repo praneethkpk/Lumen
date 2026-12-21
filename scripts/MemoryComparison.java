@@ -22,6 +22,15 @@ public class MemoryComparison {
         boolean metadata = Boolean.getBoolean("metadata");
         long now = System.currentTimeMillis();
         var items = new ArrayList<>(SyntheticCorpus.build());
+        if (count < 1) throw new IllegalArgumentException("Positive entry count required");
+        if (count < items.size()) items.subList(count, items.size()).clear();
+        if (metadata) {
+            for (int i = 0; i < items.size(); i++) {
+                var item = items.get(i);
+                if (item.kind() == ItemKind.FILE) items.set(i, new IndexItem(item.title(), item.subtitle(),
+                        item.path(), item.kind(), new IndexItem.Attributes(i * 3001L, now - 1000L * i)));
+            }
+        }
         for (int i = items.size(); i < count; i++) {
             String folder = "folder" + i % 200;
             String name = "report " + i + (i % 3 == 0 ? ".pdf" : ".txt");
@@ -29,6 +38,8 @@ public class MemoryComparison {
             items.add(metadata ? new IndexItem(name, folder, path, ItemKind.FILE,
                     new IndexItem.Attributes(i * 3001L, now - 1000L * i)) : IndexItem.file(name, path, folder));
         }
+        long populated = items.stream().filter(item -> item.attributes() != null).count();
+        System.out.printf("Entries %d with metadata %d%n", items.size(), populated);
         store.replace(items);
         items.clear();
         items.trimToSize();
@@ -87,7 +98,7 @@ public class MemoryComparison {
                     });
                     TextField field = (TextField) scene.lookup(".search-field");
                     typed[0] = System.nanoTime();
-                    field.setText("chrome");
+                    field.setText(System.getProperty("wake.query", "chrome"));
                 });
                 long[] times = result.get(5, java.util.concurrent.TimeUnit.SECONDS);
                 System.out.printf("First local layout after idle %.2f ms (including lookup), field to layout %.2f ms%n",

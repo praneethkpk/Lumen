@@ -34,6 +34,41 @@ class SearchCoordinatorTest {
 
     static Hit hit(String name, int score) { return new Hit(IndexItem.app(name, name), score); }
 
+    @Test void cacheDeliversBeforeBackgroundAndInvalidatesOnChange() throws Exception {
+        var store = new IndexStore(dir.resolve("index.json"));
+        var config = new Config();
+        var item = IndexItem.app("Notes", "notes.exe");
+        store.replace(List.of(item));
+        var index = new dev.lumen.providers.IndexProvider(store, usage, config);
+        var q = SearchQuery.parse("notes");
+        assertNull(index.cached(q));
+        var hits = index.search(q);
+        assertEquals(hits, index.cached(q));
+        var release = new CountDownLatch(1);
+        var updates = new LinkedBlockingQueue<SearchCoordinator.Update>();
+        start(Runnable::run, index, new Source("slow", true, 4000, text -> {
+            try { release.await(); } catch (InterruptedException ex) { return List.of(); }
+            return List.of(hit("Another", 1));
+        })).submit("notes", updates::add);
+        try {
+            var first = updates.poll(2, TimeUnit.SECONDS);
+            assertNotNull(first);
+            assertEquals(hits, first.hits());
+            assertFalse(first.complete());
+        } finally { release.countDown(); }
+        var last = updates.poll(2, TimeUnit.SECONDS);
+        assertTrue(last.complete());
+        assertEquals(2, last.hits().size());
+        config.maxResults++;
+        assertNull(index.cached(q));
+        index.search(q);
+        usage.pin(item.path());
+        assertNull(index.cached(q));
+        index.search(q);
+        store.replace(List.of());
+        assertNull(index.cached(q));
+    }
+
     @Test void localResultsArriveBeforeSlowProviderAndMergeByStableId() throws Exception {
         var release = new CountDownLatch(1);
         var updates = new LinkedBlockingQueue<SearchCoordinator.Update>();

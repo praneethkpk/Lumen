@@ -99,6 +99,17 @@ public final class ResultCell extends ListCell<Hit> {
         root.setPadding(new Insets(0, 16, 0, 12));
         root.getChildren().addAll(badge, text, action);
         setGraphic(root);
+        setOnDragDetected(event -> {
+            Hit hit = getItem();
+            if (isEmpty() || hit == null || getListView() == null
+                    || getListView().getSelectionModel().getSelectedItem() != hit) return;
+            var file = ResultDrag.dragFile(hit.item());
+            if (file == null) return;
+            var content = new javafx.scene.input.ClipboardContent();
+            content.putFiles(java.util.List.of(file));
+            startDragAndDrop(javafx.scene.input.TransferMode.COPY).setContent(content);
+            event.consume();
+        });
     }
 
     @Override

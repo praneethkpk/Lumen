@@ -49,6 +49,9 @@ public final class Config {
     public int rowHeight = 56;
     public boolean reduceMotion = false;
     public boolean autoCheckUpdates;
+    public boolean holdUpdates;
+
+    public boolean shouldCheckUpdates() { return autoCheckUpdates && !holdUpdates; }
     public boolean betaUpdates = dev.lumen.release.Updates.VERSION.contains("-beta.");
     public boolean contentEnabled;
     public List<String> contentRoots = List.of();

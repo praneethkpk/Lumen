@@ -40,8 +40,24 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
             message.setText("Check for updates on the selected channel.");
         });
         Button checkNow = new Button("Check for updates");
+        CheckBox daily = check("Check GitHub on startup, at most daily", config.autoCheckUpdates,
+                v -> config.autoCheckUpdates = v);
+        CheckBox hold = check("Pause update checks until I resume", config.holdUpdates, v -> {
+            config.holdUpdates = v;
+            message.setText(v ? "Update checks paused. You can still browse releases." : "Update checks resumed.");
+            releases.setText("View releases");
+            releases.setOnAction(event -> ShellLauncher.open(Updates.RELEASES));
+        });
+        daily.disableProperty().bind(hold.selectedProperty());
+        checkNow.setDisable(config.holdUpdates);
+        channel.setDisable(config.holdUpdates);
+        hold.selectedProperty().addListener((o, old, paused) -> {
+            checkNow.setDisable(paused);
+            channel.setDisable(paused);
+        });
         Consumer<String> finish = text -> {
             message.setText(text);
+            hold.setDisable(false);
             checkNow.setDisable(false);
             channel.setDisable(false);
         };
@@ -49,6 +65,7 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
             releases.setText("View releases");
             releases.setOnAction(event -> ShellLauncher.open(Updates.RELEASES));
             boolean beta = config.betaUpdates;
+            hold.setDisable(true);
             checkNow.setDisable(true);
             channel.setDisable(true);
             message.setText("Checking GitHub…");
@@ -88,21 +105,39 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
             }, () -> finish.accept("Could not check GitHub. Try again later."));
         });
         return new VBox(8, title, row("Release channel", channel),
-                check("Check GitHub on startup, at most daily", config.autoCheckUpdates, v -> config.autoCheckUpdates = v),
+                daily, hold,
                 new FlowPane(6, 6, checkNow, releases,
                         button("Report a bug", () -> ShellLauncher.open(
                                 "https://github.com/praneethkpk/Lumen/issues/new?template=beta.yml")),
                         button("Copy diagnostics", () -> {
                             var data = new javafx.scene.input.ClipboardContent();
-                            data.putString("Lumen " + Updates.VERSION + "\nWindows " + System.getProperty("os.version")
-                                    + " " + System.getProperty("os.arch") + "\nJava " + Runtime.version()
-                                    + "\nLast uncaught error " + dev.lumen.util.Log.lastFailure()
-                                    + "\nHotkey registered " + dev.lumen.platform.HotkeyManager.currentStatus().registered()
-                                    + "\nIndexed items " + indexStore.size() + "\nHeap MiB "
-                                    + (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1048576);
+                            data.putString(report());
                             javafx.scene.input.Clipboard.getSystemClipboard().setContent(data);
                             message.setText("Diagnostics copied. Review before sharing. No paths, queries or logs.");
-                        })), message);
+                        }), button("Export diagnostics ZIP", () -> export(message))), message);
+    }
+
+    private String report() {
+        return Diagnostics.summary(indexStore.size(), dev.lumen.platform.HotkeyManager.currentStatus().registered());
+    }
+
+    private void export(Label message) {
+        var chooser = new javafx.stage.FileChooser();
+        chooser.setTitle("Save diagnostics without paths, searches or raw logs");
+        chooser.setInitialFileName("Lumen-diagnostics.zip");
+        chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("ZIP archive", "*.zip"));
+        var file = chooser.showSaveDialog(stage);
+        if (file == null) return;
+        if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) {
+            message.setText("Choose a file name ending in .zip.");
+            return;
+        }
+        String info = report(), settings = Diagnostics.settings(config);
+        background(() -> {
+            Diagnostics.write(file.toPath(), info, settings);
+            return true;
+        }, ok -> message.setText("Diagnostics saved locally. Review the two text files before sharing."),
+                () -> message.setText("Could not save diagnostics. Try another folder."));
     }
 
 }

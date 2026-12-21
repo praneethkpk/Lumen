@@ -1,5 +1,14 @@
 # Lumen release notes
 
+## 0.4.0-beta.1
+
+### File sharing and update controls
+
+- Drag a file or folder from the results into an app that accepts files. Lumen requests a copy and leaves the original in place.
+- In Settings → Advanced, pause update checks without losing the previous daily check preference.
+- Export a diagnostics ZIP with system information and selected settings. Review it before sharing. Lumen excludes raw logs, paths, queries and API keys.
+- Repeat searches can reuse local results while Windows Search reconnects. Changes to the index, usage or result limit invalidate the cache.
+
 ## 0.3.0-beta.2
 
 ### Search improvements

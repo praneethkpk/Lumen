@@ -66,6 +66,15 @@ public final class SearchCoordinator implements AutoCloseable {
             int local = 0;
             for (Provider p : plan.providers()) {
                 if (current != owner) return;
+                // Cache reads run on the query thread. No provider task or timeout is needed
+                // on a hit. Other local providers still participate before first delivery.
+                if (p instanceof dev.lumen.providers.IndexProvider index) {
+                    var cached = index.cached(plan.query());
+                    if (cached != null) {
+                        if (!cached.isEmpty()) batches.put(p, cached);
+                        continue;
+                    }
+                }
                 Source source = new Source(p, plan, finished);
                 sources.add(source);
                 if (!p.background()) local++;
@@ -75,6 +84,14 @@ public final class SearchCoordinator implements AutoCloseable {
             int remaining = sources.size();
             boolean changed = true;
             List<Hit> ranked = List.of();
+            if (remaining > 0 && local == 0 && !batches.isEmpty() && finished.isEmpty()) {
+                ranked = engine.merge(plan, batches);
+                var first = new Update(ranked, false, plan.query().intent());
+                delivery.execute(() -> {
+                    if (current == owner) sink.accept(first);
+                });
+                changed = false;
+            }
             do {
                 if (remaining > 0) {
                     Source source = finished.take();

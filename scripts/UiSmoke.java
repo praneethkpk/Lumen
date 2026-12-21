@@ -111,6 +111,17 @@ public final class UiSmoke {
                     ToggleButton button = (ToggleButton) node;
                     button.fire();
                     render(settings.scene(), button.getText().toLowerCase());
+                    if (button.getText().equalsIgnoreCase("Advanced")) {
+                        var controls = settings.scene().getRoot();
+                        var pause = controls.lookupAll(".check-box").stream().map(CheckBox.class::cast)
+                                .filter(box -> box.getText().startsWith("Pause update checks")).findFirst().orElseThrow();
+                        var checkNow = controls.lookupAll(".button").stream().filter(n -> n instanceof Button b
+                                && b.getText().equals("Check for updates")).findFirst().orElseThrow();
+                        pause.fire();
+                        check(checkNow.isDisabled(), "Pause blocks manual checks");
+                        pause.fire();
+                        check(!checkNow.isDisabled(), "Resuming restores manual checks");
+                    }
                 }
                 settings.welcome();
                 for (int page = 1; page <= 3; page++) {

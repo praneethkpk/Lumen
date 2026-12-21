@@ -102,6 +102,25 @@ public final class IndexProvider implements Provider {
     private long cachedUsage;
     private int cachedLimit;
 
+    /** Only immutable results from this exact index, usage revision and limit are reusable. */
+    public List<Hit> cached(SearchQuery query) {
+        if (query.intent() != null || query.recentHours() != null || query.raw().length() > 128 || query.isEmpty())
+            return null;
+        var snapshot = store.snapshot();
+        long revision = usage.revision();
+        synchronized (recent) {
+            if (cachedIndex.get() != snapshot || cachedUsage != revision ||
+                    cachedLimit != Math.min(config.maxResults * 3, 400)) return null;
+            return lookup(query);
+        }
+    }
+
+    private List<Hit> lookup(SearchQuery query) {
+        Cached previous = recent.get(query);
+        return previous != null && System.nanoTime() - previous.created() < 30_000_000_000L
+                ? previous.hits() : null;
+    }
+
     @Override
     public List<Hit> search(SearchQuery query) {
         SearchSnapshot snapshot = store.snapshot();
@@ -116,9 +135,8 @@ public final class IndexProvider implements Provider {
                 cachedUsage = revision;
                 cachedLimit = limit;
             }
-            Cached previous = recent.get(query);
-            if (previous != null && System.nanoTime() - previous.created() < 30_000_000_000L)
-                return previous.hits();
+            var previous = lookup(query);
+            if (previous != null) return previous;
         }
         List<Hit> hits = List.copyOf(scan(query, snapshot, limit));
         synchronized (recent) {
