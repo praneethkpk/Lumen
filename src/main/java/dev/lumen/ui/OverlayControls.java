@@ -49,21 +49,51 @@ final class OverlayControls {
         return box;
     }
 
+    // Accessed only from the JavaFX application thread.
+    private static int lastSize = -1;
+    private static String indexedLabel;
+    static String indexed(int size) {
+        if (size != lastSize || indexedLabel == null) {
+            indexedLabel = String.format("%,d indexed", size);
+            lastSize = size;
+        }
+        return indexedLabel;
+    }
+
     private static final List<String> EXAMPLES = List.of("pdfs from last week", "videos larger than 500mb",
             "screenshots yesterday", "large pdfs in downloads", "photos this month", "files modified today");
 
+    private static final List<String> FILTERS = List.of("from last week", "from last month", "from last year",
+            "in downloads", "in documents", "in pictures", "modified today", "modified yesterday",
+            "past 7 days", "this week", "this month", "this year", "larger than 500mb", "smaller than 1mb");
+
     private static String suggestion(TextField field, int scope) {
-        if ((scope != 0 && scope != 2) || field.getLength() < 2) return null;
-        String typed = field.getText();
+        return suggestion(field.getText(), scope);
+    }
+
+    static String suggestion(String typed, int scope) {
+        if ((scope != 0 && scope != 2) || typed.length() < 2 || typed.length() > 100) return null;
         for (String example : EXAMPLES)
             if (typed.length() < example.length() && example.regionMatches(true, 0, typed, 0, typed.length()))
-                return example;
+                return typed + example.substring(typed.length());
+        int space = typed.indexOf(' ');
+        if (space <= 0) return null;
+        String head = typed.substring(0, space).toLowerCase(java.util.Locale.ROOT);
+        if (!List.of("files", "pdfs", "images", "photos", "screenshots", "videos", "spreadsheets").contains(head))
+            return null;
+        for (String filter : FILTERS) {
+            for (int n = Math.min(filter.length()-1, typed.length()-space-1); n >= 2; n--) {
+                int start = typed.length()-n;
+                if (typed.charAt(start-1) == ' ' && typed.regionMatches(true, start, filter, 0, n))
+                    return typed + filter.substring(n);
+            }
+        }
         return null;
     }
 
     static boolean completeExample(TextField field, int scope) {
         String value = suggestion(field, scope);
-        if (value == null || field.getCaretPosition() != field.getLength()) return false;
+        if (value == null || field.getSelection().getLength() != 0 || field.getCaretPosition() != field.getLength()) return false;
         field.setText(value);
         field.end();
         return true;

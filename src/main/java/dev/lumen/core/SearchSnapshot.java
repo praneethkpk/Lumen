@@ -15,6 +15,11 @@ public final class SearchSnapshot {
     private final List<Block> groups;
     private final int[] pathHashes;
     private final long[] rowFilters;
+    private final long[] modified;
+
+    public boolean inRange(int row, long from, long until) {
+        return modified != null && modified[row] >= from && modified[row] < until;
+    }
     // For each ending letter, bits of preceding letters in name subsequences or path bigrams.
     private final int[] pairs;
 
@@ -25,6 +30,7 @@ public final class SearchSnapshot {
         pathHashes = new int[entries.size()];
         rowFilters = new long[entries.size()];
         pairs = new int[26 * ((entries.size() + BLOCK_SIZE - 1) / BLOCK_SIZE)];
+        long[] timestamps = null;
         var applications = new ArrayList<IndexEntry>();
         var summaries = new ArrayList<Block>();
         for (int start = 0; start < entries.size(); start += BLOCK_SIZE) {
@@ -34,6 +40,11 @@ public final class SearchSnapshot {
             boolean hasApps = false;
             for (int i = start; i < end; i++) {
                 IndexEntry entry = entries.get(i);
+                var attributes = entry.item().attributes();
+                if (attributes != null) {
+                    if (timestamps == null) timestamps = new long[entries.size()];
+                    timestamps[i] = attributes.modifiedMillis();
+                }
                 pathHashes[i] = entry.pathLower().hashCode();
                 rowFilters[i] = digits(entry.nameLower(), true) | digits(entry.pathLower(), false) | segments(entry.pathLower());
                 if (entry.item().kind() == ItemKind.APP) {
@@ -48,6 +59,7 @@ public final class SearchSnapshot {
             }
             summaries.add(new Block(start, end, names, paths, shortest, minDepth, hasApps));
         }
+        modified = timestamps;
         apps = List.copyOf(applications);
         blocks = List.copyOf(summaries);
         // A group can reject 16k entries with the same conservative bounds as a block.

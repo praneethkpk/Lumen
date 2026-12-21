@@ -16,6 +16,9 @@ final class WindowsCatalog implements Provider, AutoCloseable {
     private BufferedWriter output;
     private volatile boolean closed;
     private volatile boolean ready;
+    private volatile boolean answered;
+
+    boolean warm() { return running() && answered; }
 
     WindowsCatalog(Config config, UsageStore usage) {
         this.config = config;
@@ -66,6 +69,7 @@ final class WindowsCatalog implements Provider, AutoCloseable {
         if (closed) return false;
         try {
             ready = false;
+            answered = false;
             Path location = Path.of(WindowsCatalog.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             Path worker = java.nio.file.Files.isDirectory(location)
                     ? location.resolveSibling("lib").resolve("CatalogWorker.exe")
@@ -118,7 +122,10 @@ final class WindowsCatalog implements Provider, AutoCloseable {
             // Drain cancelled replies so that rows never leak into the next query.
             for (String line; (line = input.readLine()) != null;) {
                 if (line.equals(".")) {
-                    if (!failed) failures = 0;
+                    if (!failed) {
+                        failures = 0;
+                        answered = true;
+                    }
                     return failed ? List.of() : hits;
                 }
                 if (line.equals("error")) {

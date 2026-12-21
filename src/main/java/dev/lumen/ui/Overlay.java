@@ -663,7 +663,7 @@ public final class Overlay {
             preview.hide();
         }
 
-        footerRight.setText(String.format("%,d indexed", indexSize.getAsInt())
+        footerRight.setText(OverlayControls.indexed(indexSize.getAsInt())
                 + (rebuilding.getAsBoolean() ? " · Updating" : truncated.getAsBoolean() ? " · Limit reached" : ""));
         OverlayControls.describe(field, footerRight, hits, scope(), intent, emptyHint);
         if (!preview.isShowing()) previewButton.setText("Preview");
@@ -683,8 +683,7 @@ public final class Overlay {
             engine.idleDisk(true);
             Thread.ofPlatform().daemon().name("lumen-idle").start(() -> {
                 if (activity != ticket) return;
-                // Trim first. A single collection then uncommits free heap and touches
-                // the live index before the next keystroke, rather than evicting it last.
+                // Trim first, then touch the live index during collection and warmup.
                 dev.lumen.platform.IdleMemory.release();
                 if (activity != ticket) return;
                 System.gc();

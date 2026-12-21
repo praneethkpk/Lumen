@@ -152,6 +152,9 @@ public final class IndexProvider implements Provider {
             recentPaths = new java.util.HashSet<>(usage.getRecent(recentHours, 200));
         }
 
+        // Reject by date before chasing paths and metadata. Exact filters still run below.
+        var intent = query.intent();
+        boolean dated = intent != null && (intent.from() != Long.MIN_VALUE || intent.until() != Long.MAX_VALUE);
         long required = SearchSnapshot.requiredBits(query);
         long nameMask = 0, anyMask = 0;
         int longest = 0;
@@ -200,6 +203,7 @@ public final class IndexProvider implements Provider {
                 if (!snapshot.allowsPairs(blockIndex, tokens)) continue;
             }
             for (int i = block.start(); i < block.end(); i++) {
+                if (dated && !snapshot.inRange(i, intent.from(), intent.until())) continue;
                 if (!block.hasApps() && required != 0 && !snapshot.allowsRow(i, required)) continue;
                 IndexEntry entry = snapshot.entries().get(i);
                 if (!query.accepts(entry) || isRecentQuery && !recentPaths.contains(entry.pathLower())) continue;
