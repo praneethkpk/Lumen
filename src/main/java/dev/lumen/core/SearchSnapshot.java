@@ -14,7 +14,9 @@ public final class SearchSnapshot {
     public static final int GROUP_SIZE = 64;
     private final List<Block> groups;
     private final int[] pathHashes;
+    // Transpose the 64 summary bits per entry without adding another index.
     private final long[] rowFilters;
+    private final int stride;
     private final long[] modified;
 
     public boolean inRange(int row, long from, long until) {
@@ -28,7 +30,8 @@ public final class SearchSnapshot {
     SearchSnapshot(List<IndexEntry> source) {
         entries = List.copyOf(source);
         pathHashes = new int[entries.size()];
-        rowFilters = new long[entries.size()];
+        stride = (entries.size() + 63) >>> 6;
+        rowFilters = new long[64 * stride];
         pairs = new int[26 * ((entries.size() + BLOCK_SIZE - 1) / BLOCK_SIZE)];
         long[] timestamps = null;
         var applications = new ArrayList<IndexEntry>();
@@ -46,7 +49,9 @@ public final class SearchSnapshot {
                     timestamps[i] = attributes.modifiedMillis();
                 }
                 pathHashes[i] = entry.pathLower().hashCode();
-                rowFilters[i] = digits(entry.nameLower(), true) | digits(entry.pathLower(), false) | segments(entry.pathLower());
+                long filter = digits(entry.nameLower(), true) | digits(entry.pathLower(), false) | segments(entry.pathLower());
+                for (long bits = filter; bits != 0; bits &= bits - 1)
+                    rowFilters[(i >>> 6) + stride * Long.numberOfTrailingZeros(bits)] |= 1L << (i & 63);
                 if (entry.item().kind() == ItemKind.APP) {
                     applications.add(entry);
                     hasApps = true;
@@ -135,8 +140,17 @@ public final class SearchSnapshot {
         return bits;
     }
 
-    public boolean allowsRow(int index, long required) {
-        return (rowFilters[index] & required) == required;
+    /**
+     * Intersect one 64-row column per required bit. Blocks start on word
+     * boundaries. For nonzero requirements padding in the final word stays zero.
+     */
+    public long candidateRows(int base, long required) {
+        long rows = -1L;
+        while (required != 0 && rows != 0) {
+            rows &= rowFilters[(base >>> 6) + stride * Long.numberOfTrailingZeros(required)];
+            required &= required - 1;
+        }
+        return rows;
     }
 
     private long summarize(String text, int offset, boolean subsequence) {

@@ -7,7 +7,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DigitFilterTest {
     private static boolean allows(SearchSnapshot snapshot, String query) {
-        return snapshot.allowsRow(0, SearchSnapshot.requiredBits(SearchQuery.parse(query)));
+        return snapshot.candidateRows(0, SearchSnapshot.requiredBits(SearchQuery.parse(query))) != 0;
+    }
+
+    @Test void isolatesWordsBlocksAndPartialTail() {
+        var rows = new java.util.ArrayList<IndexEntry>();
+        for (int i = 0; i < 259; i++) {
+            String name = switch (i) {
+                case 0, 63, 64, 255, 256, 258 -> "invoice 1-2-3";
+                default -> "invoice 999";
+            };
+            rows.add(IndexEntry.of(IndexItem.file(name, name, "")));
+        }
+        var snapshot = new SearchSnapshot(rows);
+        long mask = SearchSnapshot.requiredBits(SearchQuery.parse("123"));
+        assertEquals(Long.MIN_VALUE | 1, snapshot.candidateRows(0, mask));
+        assertEquals(1, snapshot.candidateRows(64, mask));
+        assertEquals(0, snapshot.candidateRows(128, mask));
+        assertEquals(Long.MIN_VALUE, snapshot.candidateRows(192, mask));
+        assertEquals(5, snapshot.candidateRows(256, mask));
     }
 
     @Test void preservesIndependentTokensAndPathMatches() {

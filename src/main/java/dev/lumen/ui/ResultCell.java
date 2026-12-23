@@ -129,6 +129,10 @@ public final class ResultCell extends ListCell<Hit> {
         String value = item.title();
         int start = matchStart(value, raw);
         title.setText(start < 0 ? value : value.substring(0, start));
+        // Empty fragments have zero width. Skip their label measurement during layout.
+        title.setManaged(start != 0);
+        match.setManaged(start >= 0);
+        suffix.setManaged(start >= 0 && start + raw.length() < value.length());
         match.setText(start < 0 ? "" : value.substring(start, start + raw.length()));
         suffix.setText(start < 0 ? "" : value.substring(start + raw.length()));
         subtitle.setText(item.subtitle());

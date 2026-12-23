@@ -9,7 +9,11 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.FutureTask;
 
-/** Warm offscreen overlay and catalog worker. Prints aggregate process counters only. */
+/**
+ * Offscreen overlay and catalog worker. Optional arguments: entry count and
+ * number of idle cycles. Pass -Dmetadata=true for a populated file index.
+ * Measures field edit to first selection plus CSS/layout, excluding stage show.
+ */
 public class MemoryComparison {
     private static Overlay overlay;
     private static Stage stage;
@@ -62,52 +66,76 @@ public class MemoryComparison {
                     root.layout();
                 });
             }
-            boolean idle = Boolean.getBoolean("idle");
-            if (idle) {
-                fx(overlay::hide);
-                Thread.sleep(15_000);
-            } else System.gc();
-            Thread.sleep(800);
-            var self = ProcessHandle.current();
-            var ids = new ArrayList<String>();
-            ids.add(Long.toString(self.pid()));
-            self.descendants().forEach(child -> ids.add(Long.toString(child.pid())));
-            if (!idle && ids.size() < 2) throw new AssertionError("No catalog process");
-            String command = "$p=Get-Process -Id " + String.join(",", ids)
-                    + "; $p | ForEach-Object { '{0} private {1:N1} MiB, working set {2:N1} MiB' -f "
-                    + "$_.ProcessName,($_.PrivateMemorySize64/1MB),($_.WorkingSet64/1MB) };"
-                    + "'Total private {0:N1} MiB, summed working sets {1:N1} MiB' -f "
-                    + "(($p|Measure-Object PrivateMemorySize64 -Sum).Sum/1MB),"
-                    + "(($p|Measure-Object WorkingSet64 -Sum).Sum/1MB)";
-            if (new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command)
-                    .inheritIO().start().waitFor() != 0) throw new AssertionError("Cannot read counters");
-            if (idle) {
-                var result = new java.util.concurrent.CompletableFuture<long[]>();
-                long[] typed = new long[1];
-                fx(() -> {
-                    var scene = stage.getScene();
-                    long start = System.nanoTime();
-                    var list = (javafx.scene.control.ListView<?>) scene.lookup(".result-list");
-                    list.getSelectionModel().selectedItemProperty().addListener((o, before, after) -> {
-                        if (after != null) Platform.runLater(() -> {
-                            scene.getRoot().applyCss();
-                            scene.getRoot().layout();
-                            long end = System.nanoTime();
-                            result.complete(new long[]{end - start, end - typed[0]});
-                        });
-                    });
-                    TextField field = (TextField) scene.lookup(".search-field");
-                    typed[0] = System.nanoTime();
-                    field.setText(System.getProperty("wake.query", "chrome"));
-                });
-                long[] times = result.get(5, java.util.concurrent.TimeUnit.SECONDS);
-                System.out.printf("First local layout after idle %.2f ms (including lookup), field to layout %.2f ms%n",
-                        times[0] / 1e6, times[1] / 1e6);
-            }
+            if (args.length > 1) {
+                int cycles = Integer.parseInt(args[1]);
+                if (cycles < 1) throw new IllegalArgumentException("Positive cycle count required");
+                int offset = Integer.getInteger("offset", 0);
+                String[] queries = {"12345", "settings", "calculator", "firefox", "56789",
+                        "notepad", "vsc", "spotify", "98765", "terminal"};
+                for (int i = 0; i < cycles; i++) {
+                    String query = queries[Math.floorMod(i + offset, queries.length)];
+                    System.out.printf("Cycle %d query %s%n", i + 1, query);
+                    measure(true, query);
+                }
+            } else measure(Boolean.getBoolean("idle"), System.getProperty("wake.query", "chrome"));
         } finally {
             if (overlay != null) fx(overlay::shutdown);
             usage.shutdown();
             Platform.exit();
+        }
+    }
+
+    private static void measure(boolean idle, String query) throws Exception {
+        if (idle) {
+            fx(overlay::hide);
+            Thread.sleep(Integer.getInteger("idle.ms", 15_000));
+        } else System.gc();
+        Thread.sleep(800);
+        var self = ProcessHandle.current();
+        var ids = new ArrayList<String>();
+        ids.add(Long.toString(self.pid()));
+        self.descendants().forEach(child -> ids.add(Long.toString(child.pid())));
+        if (!idle && ids.size() < 2) throw new AssertionError("No catalog process");
+        String command = "$p=Get-Process -Id " + String.join(",", ids)
+                + "; $p | ForEach-Object { '{0} private {1:N1} MiB, working set {2:N1} MiB' -f "
+                + "$_.ProcessName,($_.PrivateMemorySize64/1MB),($_.WorkingSet64/1MB) };"
+                + "'Total private {0:N1} MiB, summed working sets {1:N1} MiB' -f "
+                + "(($p|Measure-Object PrivateMemorySize64 -Sum).Sum/1MB),"
+                + "(($p|Measure-Object WorkingSet64 -Sum).Sum/1MB)";
+        if (new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command)
+                .inheritIO().start().waitFor() != 0) throw new AssertionError("Cannot read counters");
+        if (idle) {
+            var result = new java.util.concurrent.CompletableFuture<long[]>();
+            long[] typed = new long[1];
+            fx(() -> {
+                var scene = stage.getScene();
+                long start = System.nanoTime();
+                var list = (javafx.scene.control.ListView<?>) scene.lookup(".result-list");
+                list.getSelectionModel().selectedItemProperty().addListener(new javafx.beans.value.ChangeListener<Object>() {
+                    @Override public void changed(javafx.beans.value.ObservableValue<?> source, Object before, Object after) {
+                        if (after == null) return;
+                        source.removeListener(this);
+                        long selected = System.nanoTime();
+                        Platform.runLater(() -> {
+                            long render = System.nanoTime();
+                            scene.getRoot().applyCss();
+                            scene.getRoot().layout();
+                            long end = System.nanoTime();
+                            result.complete(new long[]{end - start, end - typed[0],
+                                    selected - typed[0], end - render});
+                        });
+                    }
+                });
+                TextField field = (TextField) scene.lookup(".search-field");
+                if (!field.getText().isEmpty()) throw new AssertionError("Idle reset did not run");
+                typed[0] = System.nanoTime();
+                field.setText(query);
+            });
+            long[] times = result.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            System.out.printf("First local layout after idle %.2f ms (including lookup), field to layout %.2f ms%n",
+                    times[0] / 1e6, times[1] / 1e6);
+            System.out.printf("Field to selection %.2f ms, CSS and layout %.2f ms%n",
+                    times[2] / 1e6, times[3] / 1e6);
         }
     }
 

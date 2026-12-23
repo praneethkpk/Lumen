@@ -232,9 +232,20 @@ public final class IndexProvider implements Provider {
                 }
                 if (!snapshot.allowsPairs(blockIndex, tokens)) continue;
             }
+            boolean filterRows = !block.hasApps() && required != 0;
+            long candidates = 0;
+            int base = block.start() - 64;
             for (int i = block.start(); i < block.end(); i++) {
+                if (filterRows) {
+                    while (candidates == 0 && base + 64 < block.end()) {
+                        base += 64;
+                        candidates = snapshot.candidateRows(base, required);
+                    }
+                    if (candidates == 0) break;
+                    i = base + Long.numberOfTrailingZeros(candidates);
+                    candidates &= candidates - 1;
+                }
                 if (dated && !snapshot.inRange(i, intent.from(), intent.until())) continue;
-                if (!block.hasApps() && required != 0 && !snapshot.allowsRow(i, required)) continue;
                 IndexEntry entry = snapshot.entries().get(i);
                 if (!query.accepts(entry) || isRecentQuery && !recentPaths.contains(entry.pathLower())) continue;
                 int total = score(entry, tokens, canonical);
