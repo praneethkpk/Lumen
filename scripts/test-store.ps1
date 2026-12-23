@@ -3,6 +3,26 @@ $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'This test needs a disposable GitHub-hosted Windows runner.'
 }
+# Activate by package identity, as Start does. A direct EXE invocation would not test registration.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class StoreActivation {
+    [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IApplicationActivationManager {
+        void ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id,
+            [MarshalAs(UnmanagedType.LPWStr)] string args, uint options, out uint pid);
+    }
+    public static uint Launch(string id) {
+        var type = Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C"));
+        var activation = (IApplicationActivationManager)Activator.CreateInstance(type);
+        uint pid;
+        activation.ActivateApplication(id, null, 0, out pid);
+        return pid;
+    }
+}
+'@
 $name='Lumen.DesktopSmoke'
 if (Get-AppxPackage -Name $name) { throw 'Unexpected existing test package' }
 $sdk=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\bin'
@@ -32,6 +52,28 @@ try {
         }
         $cfg=Join-Path $pkg.InstallLocation 'app\Lumen.cfg'
         if (!(Select-String -LiteralPath $cfg -SimpleMatch 'java-options=-Dlumen.store=true')) {throw 'Missing Store mode'}
+        $log=Join-Path $state 'lumen.log'
+        if(Test-Path $log){Rename-Item -LiteralPath $log -NewName "previous-$v.log"}
+        $activation=[StoreActivation]::Launch("$family!Lumen")
+        try {
+            for($i=0; $i -lt 60; $i++){
+                Start-Sleep -Milliseconds 500
+                if((Test-Path $log) -and (Select-String -LiteralPath $log -SimpleMatch '[self-test]')){break}
+            }
+            $line=Select-String -LiteralPath $log -SimpleMatch '[self-test]' | Select-Object -Last 1
+            if(!$line -or $line.Line -notmatch 'overlay=true' -or $line.Line -notmatch 'index=[0-9]') {
+                throw "Missing overlay or index after activation $activation"
+            }
+            Write-Host $line.Line
+            if ($line.Line -notmatch '(?i)hotkey=ctrl\s*\+\s*alt\s*\+\s*space') {throw 'Saved hotkey did not load'}
+        } finally {
+            Get-Process -Name Lumen -ErrorAction SilentlyContinue |
+                Where-Object Path -eq (Join-Path $pkg.InstallLocation 'Lumen.exe') |
+                Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+        }
+        if ((Get-Content $config -Raw | ConvertFrom-Json).opacityPercent -ne 87) {throw 'Preference was reset'}
+        $hash=(Get-FileHash $config).Hash
         Write-Host "PASS installed $v with preserved settings"
     }
     $older=(Resolve-Path "dist/store/$name-1.0.1.0-x64.msix").Path
