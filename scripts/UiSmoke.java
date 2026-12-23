@@ -46,11 +46,19 @@ public final class UiSmoke {
             if (scene != stage.getScene()) root.resize(796, 566);
             root.layout();
             var params = new SnapshotParameters();
-            params.setFill(javafx.scene.paint.Color.TRANSPARENT);
+            boolean listing = Boolean.getBoolean("store.screenshots")
+                    && List.of("dark", "actions", "light").contains(file);
+            if (listing) {
+                // Capture the synthetic search window on an opaque, neutral desktop.
+                params.setFill(javafx.scene.paint.Color.web(file.equals("dark") ? "#263449" : "#ccd8e6"));
+                params.setViewport(new javafx.geometry.Rectangle2D(
+                        Math.floor((root.getLayoutBounds().getWidth() * scale - 1920) / 2),
+                        Math.floor((root.getLayoutBounds().getHeight() * scale - 1080) / 2), 1920, 1080));
+            } else params.setFill(javafx.scene.paint.Color.TRANSPARENT);
             params.setTransform(javafx.scene.transform.Transform.scale(scale, scale));
             var image = root.snapshot(params, null);
             int w = (int) image.getWidth(), h = (int) image.getHeight();
-            var result = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            var result = new BufferedImage(w, h, listing ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
             int[] pixels = new int[w * h];
             image.getPixelReader().getPixels(0, 0, w, h, PixelFormat.getIntArgbInstance(), pixels, 0, w);
             result.setRGB(0, 0, w, h, pixels, 0, w);
