@@ -53,6 +53,10 @@ public final class ResultCell extends ListCell<Hit> {
         this.history = history;
         this.query = query;
         this.usage = usage;
+        // A result row never wraps. Let the list determine its width without
+        // repeatedly measuring both labels to compute the preferred text width.
+        text.setPrefWidth(0);
+        text.setMaxWidth(Double.MAX_VALUE);
         root.prefWidthProperty().bind(widthProperty().subtract(2));
         root.setMinWidth(0);
         headline.setMinWidth(0);
@@ -129,10 +133,8 @@ public final class ResultCell extends ListCell<Hit> {
         String value = item.title();
         int start = matchStart(value, raw);
         title.setText(start < 0 ? value : value.substring(0, start));
-        // Empty fragments have zero width. Skip their label measurement during layout.
-        title.setManaged(start != 0);
-        match.setManaged(start >= 0);
-        suffix.setManaged(start >= 0 && start + raw.length() < value.length());
+        // Keep headline children stable across cell reuse. Changing managed state
+        // invalidates the parent layout even when only the highlighted range moves.
         match.setText(start < 0 ? "" : value.substring(start, start + raw.length()));
         suffix.setText(start < 0 ? "" : value.substring(start + raw.length()));
         subtitle.setText(item.subtitle());

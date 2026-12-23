@@ -1,5 +1,10 @@
 # Lumen release notes
 
+## 0.4.0-beta.3
+
+- Check numeric filenames in groups of 64 and reduce repeated result row layout work.
+- Queue ready local results before starting background search workers.
+
 ## 0.4.0-beta.2
 
 ### Search responsiveness

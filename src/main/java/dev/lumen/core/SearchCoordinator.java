@@ -50,6 +50,11 @@ public final class SearchCoordinator implements AutoCloseable {
 
         @Override protected void done() { finished.add(this); }
 
+        void start() {
+            alarm = timer.schedule(() -> cancel(true), provider.timeoutMillis(), TimeUnit.MILLISECONDS);
+            Thread.startVirtualThread(this);
+        }
+
         void stop() {
             if (alarm != null) alarm.cancel(false);
             cancel(true);
@@ -78,9 +83,10 @@ public final class SearchCoordinator implements AutoCloseable {
                 }
                 Source source = new Source(p, plan, finished);
                 sources.add(source);
-                if (!p.background()) local++;
-                source.alarm = timer.schedule(() -> source.cancel(true), p.timeoutMillis(), TimeUnit.MILLISECONDS);
-                Thread.startVirtualThread(source);
+                if (!p.background()) {
+                    local++;
+                    source.start();
+                }
             }
             int remaining = sources.size();
             boolean changed = true;
@@ -92,6 +98,11 @@ public final class SearchCoordinator implements AutoCloseable {
                     if (current == owner) sink.accept(first);
                 });
                 changed = false;
+            }
+            // Queue ready index hits before allocating timers and starting disk workers.
+            for (Source source : sources) {
+                if (current != owner) return;
+                if (source.provider.background()) source.start();
             }
             do {
                 if (remaining > 0) {
