@@ -24,6 +24,27 @@ class UpdatesTest {
         assertTrue(Updates.order(Updates.VERSION) > 0);
     }
 
+    @Test void unsignedBetaRequiresExactPublishedAssetAndGitHubDigest() throws Exception {
+        String hash = "ab".repeat(32);
+        String json = """
+                {"tag_name":"v1.0.0-beta.4","draft":false,"prerelease":true,
+                 "assets":[{"state":"uploaded","name":"lumen-1.0.0-beta.4-windows-x64.zip",
+                            "size":99,"digest":"sha256:%s"}]}
+                """.formatted(hash);
+        String version = "1.0.0-beta.4";
+        var zip = BetaUpdate.asset(json.getBytes(), version, false);
+        assertEquals(hash, zip.hash());
+        assertEquals(99L, zip.size());
+        assertThrows(IOException.class, () -> BetaUpdate.asset(json.getBytes(), version, true));
+        assertEquals("lumen-1.0.0-beta.4-windows-x64.msi",
+                BetaUpdate.asset(json.replace(".zip", ".msi").getBytes(), version, true).name());
+        assertThrows(IOException.class, () -> BetaUpdate.asset(json.getBytes(), "1.0.0-beta.5", false));
+        for (String invalid : java.util.List.of(json.replace("false", "true"), json.replace("true", "false"),
+                json.replace(hash, ""), json.replace("uploaded", "new"), json.replace("lumen-", "../lumen-"))) {
+            assertThrows(IOException.class, () -> BetaUpdate.asset(invalid.getBytes(), version, false));
+        }
+    }
+
     @Test void signedUpdateAndTampering() throws Exception {
         KeyPair pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         byte[] body = "fixture".getBytes();

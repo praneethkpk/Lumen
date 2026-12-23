@@ -202,7 +202,12 @@ record ProviderSettings(Stage stage, Config config, ClipboardProvider clipboard)
         return new TitledPane("Commands", vbox);
     }
 
-    CheckBox loginToggle() {
+    Control loginToggle() {
+        if (dev.lumen.platform.StorePackage.active()) {
+            Button startup = new Button("Manage startup in Windows Settings");
+            startup.setOnAction(e -> dev.lumen.platform.ShellLauncher.open("ms-settings:startupapps"));
+            return startup;
+        }
         String exe = System.getProperty("jpackage.app-path");
         String linkName = exe != null && Path.of(exe).getParent().endsWith("LumenDesktop")
                 ? "LumenDesktop.lnk" : "Lumen.lnk";

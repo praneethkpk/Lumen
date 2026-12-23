@@ -1,0 +1,38 @@
+name: Windows Store package
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/store.yml'
+      - 'scripts/*store*'
+      - 'src/main/java/dev/lumen/platform/StorePackage.java'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test and build the desktop image
+        shell: pwsh
+        run: |
+          mvn -B test
+          if ($LASTEXITCODE) {throw 'Tests failed'}
+          ./scripts/build-installer.ps1
+      - name: Validate two Store packages
+        shell: pwsh
+        run: |
+          foreach ($version in '1.0.1.0','1.0.2.0') {
+            ./scripts/build-store.ps1 -Version $version -TestIdentity
+          }
+      - name: Install, update, verify settings and uninstall on disposable runner
+        shell: powershell
+        run: ./scripts/test-store.ps1

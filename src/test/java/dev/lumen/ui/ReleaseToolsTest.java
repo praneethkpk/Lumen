@@ -30,6 +30,8 @@ class ReleaseToolsTest {
 
     @Test void pausePreservesDailyPreference() {
         var config = new Config();
+        assertEquals(dev.lumen.release.Updates.VERSION.contains("-beta."), config.shouldCheckUpdates());
+        config.autoCheckUpdates = false;
         assertFalse(config.shouldCheckUpdates());
         config.autoCheckUpdates = true;
         config.holdUpdates = true;

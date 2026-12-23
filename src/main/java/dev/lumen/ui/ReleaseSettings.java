@@ -29,6 +29,12 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
         title.getStyleClass().add("settings-title");
         Label message = new Label("Checks contact GitHub. Installation always requires approval.");
         message.setWrapText(true);
+        if (dev.lumen.platform.StorePackage.active()) {
+            message.setText("Microsoft Store manages updates for this installation.");
+            return new VBox(8, title, message, button("Open Microsoft Store updates",
+                    () -> ShellLauncher.open("ms-windows-store://downloadsandupdates")),
+                    button("Export diagnostics ZIP", () -> export(message)));
+        }
         ComboBox<String> channel = new ComboBox<>();
         channel.getItems().addAll("Stable", "Stable and beta");
         channel.getSelectionModel().select(config.betaUpdates ? 1 : 0);
@@ -40,7 +46,7 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
             message.setText("Check for updates on the selected channel.");
         });
         Button checkNow = new Button("Check for updates");
-        CheckBox daily = check("Check GitHub on startup, at most daily", config.autoCheckUpdates,
+        CheckBox daily = check("Check GitHub daily, including while Lumen is running", config.autoCheckUpdates,
                 v -> config.autoCheckUpdates = v);
         CheckBox hold = check("Pause update checks until I resume", config.holdUpdates, v -> {
             config.holdUpdates = v;
@@ -74,13 +80,17 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
                     finish.accept("Update cancelled.");
                 } else if (version == null) {
                     finish.accept("No newer release on this channel.");
-                } else if (!Updates.managed() || exit.get() == null) {
+                } else if (!Updates.canInstall(beta) || (!Updates.managed() && !version.contains("-beta.")) || exit.get() == null) {
                     releases.setText("Get " + version);
                     releases.setOnAction(event -> ShellLauncher.open(Updates.RELEASES + "/tag/v" + version));
                     finish.accept("Update available. Download it from GitHub, then quit Lumen before installing.");
                 } else {
                     var prompt = new Alert(Alert.AlertType.CONFIRMATION,
-                            "Download and verify Lumen " + version + ", then quit and open Windows Installer?",
+                            Updates.managed()
+                                    ? "Download and verify Lumen " + version + ", then quit and open Windows Installer?"
+                                    : "Update to unsigned Lumen " + version + " and restart?\n\n"
+                                    + "Lumen will check the download against GitHub's SHA-256 digest. "
+                                    + "This does not verify the publisher. Your settings stay in place.",
                             ButtonType.CANCEL, ButtonType.OK);
                     prompt.initOwner(stage);
                     if (prompt.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
@@ -95,12 +105,13 @@ record ReleaseSettings(Stage stage, Config config, IndexStore indexStore, Runnab
                         }
                         try {
                             save.run();
+                            config.backupForUpdate();
                             Updates.installAfterExit(file);
                             exit.get().run();
                         } catch (Exception failure) {
-                            finish.accept("Could not start the installer.");
+                            finish.accept("Could not back up settings or start the installer. Lumen is still running.");
                         }
-                    }, () -> finish.accept("Update unavailable or verification failed. No changes applied."));
+                    }, () -> finish.accept("Download or verification failed. No changes applied. See View releases."));
                 }
             }, () -> finish.accept("Could not check GitHub. Try again later."));
         });

@@ -48,10 +48,10 @@ public final class Config {
     public int opacityPercent = 100;
     public int rowHeight = 56;
     public boolean reduceMotion = false;
-    public boolean autoCheckUpdates;
+    public boolean autoCheckUpdates = dev.lumen.release.Updates.VERSION.contains("-beta.");
     public boolean holdUpdates;
 
-    public boolean shouldCheckUpdates() { return autoCheckUpdates && !holdUpdates; }
+    public boolean shouldCheckUpdates() { return !dev.lumen.platform.StorePackage.active() && autoCheckUpdates && !holdUpdates; }
     public boolean betaUpdates = dev.lumen.release.Updates.VERSION.contains("-beta.");
     public boolean contentEnabled;
     public List<String> contentRoots = List.of();
@@ -139,6 +139,7 @@ public final class Config {
     public java.util.Map<String, String> customCommands = new java.util.LinkedHashMap<>();
 
     public static Path dataDir() {
+        if (dev.lumen.platform.StorePackage.active()) return dev.lumen.platform.StorePackage.dataDir();
         String localAppData = System.getenv("LOCALAPPDATA");
         Path base = (localAppData == null || localAppData.isBlank())
                 ? Path.of(System.getProperty("user.home"), ".lumen")
@@ -172,7 +173,13 @@ public final class Config {
     }
 
     public static Config load() {
-        migrateLegacyDataDir();
+        if (dev.lumen.platform.StorePackage.active()) {
+            try {
+                dev.lumen.platform.StorePackage.migrate(Path.of(System.getenv("LOCALAPPDATA"), "Lumen"), dataDir());
+            } catch (IOException ignored) {
+                System.err.println("[config] Desktop preferences unavailable");
+            }
+        } else migrateLegacyDataDir();
         Path file = new Config().configPath();
         ObjectMapper mapper = Json.mapper();
         try {
@@ -345,6 +352,18 @@ public final class Config {
         var tree = (com.fasterxml.jackson.databind.node.ObjectNode) Json.mapper().valueToTree(candidate);
         Json.mapper().readerForUpdating(this).readValue(tree.retain(PORTABLE));
         monitorPositions.clear();
+    }
+
+    public void backupForUpdate() throws IOException {
+        Path folder = Files.createDirectories(dataDir().resolve("updates"));
+        Path temp = Files.createTempFile(folder, "preferences-", ".tmp");
+        try {
+            Json.mapper().writerWithDefaultPrettyPrinter().writeValue(temp.toFile(), this);
+            if (Files.mismatch(temp, configPath()) != -1)
+                throw new IOException("Settings were not saved");
+            Files.move(temp, folder.resolve("config-before-update.json"),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temp); }
     }
 
     public void save() {

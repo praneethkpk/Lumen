@@ -69,7 +69,7 @@ public final class Updates {
         return found;
     }
 
-    private static InputStream request(String url) throws Exception {
+    static InputStream request(String url) throws Exception {
         var client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
                 .connectTimeout(Duration.ofSeconds(10)).build();
         var req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(60))
@@ -82,7 +82,7 @@ public final class Updates {
         return response.body();
     }
 
-    private static byte[] fetch(String url, int limit) throws Exception {
+    static byte[] fetch(String url, int limit) throws Exception {
         try (var input = request(url)) {
             byte[] data = input.readNBytes(limit + 1);
             if (data.length > limit) throw new IOException("Oversized metadata");
@@ -91,27 +91,33 @@ public final class Updates {
     }
 
     public static String check(boolean beta) throws Exception {
+        if (dev.lumen.platform.StorePackage.active()) return null;
         return latest(fetch("https://api.github.com/repos/praneethkpk/Lumen/releases?per_page=50", 2 << 20),
                 VERSION, beta);
     }
 
-    private static Path installation() {
+    static Path installation() {
         String path = System.getProperty("jpackage.app-path");
         return path == null ? null : Path.of(path).getParent();
     }
 
     public static boolean managed() {
         Path home = installation();
-        return home != null && home.getFileName() != null && home.getFileName().toString().equalsIgnoreCase("LumenDesktop")
+        return !dev.lumen.platform.StorePackage.active() && home != null && home.getFileName() != null && home.getFileName().toString().equalsIgnoreCase("LumenDesktop")
                 && Files.isRegularFile(home.resolve("app/update-key.der"));
+    }
+
+    public static boolean canInstall(boolean beta) {
+        return managed() || (beta && BetaUpdate.supported(installation()));
     }
 
     public record Download(Path file, String hash) {}
 
     public static Download download(String version, boolean beta, Path folder) throws Exception {
-        if (!managed() || order(version) <= order(VERSION) || (!beta && version.contains("-")))
+        if (!canInstall(beta) || order(version) <= order(VERSION) || (!beta && version.contains("-")))
             throw new SecurityException("Ineligible update");
         String base = RELEASES + "/download/v" + version + "/";
+        if (!managed()) return BetaUpdate.download(version, folder, installation());
         var key = KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(
                 Files.readAllBytes(installation().resolve("app/update-key.der"))));
         var manifest = Json.mapper().readValue(fetch(base + "update.json", 4096), Manifest.class);
@@ -122,6 +128,11 @@ public final class Updates {
     }
 
     static Path stage(Manifest manifest, InputStream input, Path folder) throws Exception {
+        return stage(manifest.file(), manifest.size(), manifest.sha256(), input, folder);
+    }
+
+    static Path stage(String name, long size, String hash, InputStream input, Path folder) throws Exception {
+        if (size <= 0 || size > MAX || !hash.matches("[0-9a-f]{64}")) throw new SignatureException();
         Files.createDirectories(folder);
         Path tmp = Files.createTempFile(folder, "update-", ".part");
         try {
@@ -131,18 +142,23 @@ public final class Updates {
                 long total = 0;
                 for (int n; (n = input.read(buf)) >= 0;) {
                     total += n;
-                    if (total > manifest.size()) throw new IOException("Size mismatch");
+                    if (total > size) throw new IOException("Size mismatch");
                     sha.update(buf, 0, n);
                     out.write(buf, 0, n);
                 }
-                if (total != manifest.size() || !HexFormat.of().formatHex(sha.digest()).equals(manifest.sha256()))
+                if (total != size || !HexFormat.of().formatHex(sha.digest()).equals(hash))
                     throw new SignatureException("Installer mismatch");
             }
-            return Files.move(tmp, folder.resolve(manifest.file()), StandardCopyOption.REPLACE_EXISTING);
+            return Files.move(tmp, folder.resolve(name), StandardCopyOption.REPLACE_EXISTING);
         } finally { Files.deleteIfExists(tmp); }
     }
 
     public static void installAfterExit(Download installer) throws IOException {
+        if (dev.lumen.platform.StorePackage.active()) throw new IOException("Updates managed by Microsoft Store");
+        if (!managed()) {
+            BetaUpdate.install(installer, installation());
+            return;
+        }
         var system = Path.of(System.getenv("SystemRoot"), "System32");
         String script = """
             $ErrorActionPreference='Stop'

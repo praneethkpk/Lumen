@@ -164,16 +164,43 @@ public final class LumenApp extends Application {
         PauseTransition settle = new PauseTransition(Duration.seconds(1.2));
         settle.setOnFinished(e -> selfTest());
         settle.play();
-        if (config.shouldCheckUpdates()) Thread.startVirtualThread(() -> {
+        if (dev.lumen.platform.StorePackage.active()) return;
+        // Keep JavaFX pulses asleep while the overlay is hidden.
+        Thread.startVirtualThread(() -> {
             try {
-                var last = Config.dataDir().resolve("last-update-check");
-                if (Files.exists(last) && System.currentTimeMillis() - Files.getLastModifiedTime(last).toMillis()
-                        < java.time.Duration.ofDays(1).toMillis()) return;
-                String next = dev.lumen.release.Updates.check(config.betaUpdates);
+                while (!Thread.currentThread().isInterrupted()) {
+                    Thread.sleep(java.time.Duration.ofHours(1));
+                    Platform.runLater(this::checkForUpdates);
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        checkForUpdates();
+    }
+
+    private boolean checkingUpdates;
+
+    private void checkForUpdates() {
+        if (checkingUpdates || !config.shouldCheckUpdates()) return;
+        checkingUpdates = true;
+        boolean beta = config.betaUpdates;
+        Thread.startVirtualThread(() -> {
+            try {
+                var last = Config.dataDir().resolve(beta ? "last-beta-check" : "last-update-check");
+                if (Files.exists(last)) {
+                    long age = System.currentTimeMillis() - Files.getLastModifiedTime(last).toMillis();
+                    if (age >= 0 && age < java.time.Duration.ofDays(1).toMillis()) return;
+                }
+                String next = dev.lumen.release.Updates.check(beta);
                 Files.writeString(last, "");
-                if (next != null && config.shouldCheckUpdates()) TrayManager.notify("Lumen " + next + " available",
-                        "Open Settings → Advanced to review the update.");
-            } catch (Exception ignored) { /* Retry at next launch. */ }
+                if (next != null) Platform.runLater(() -> {
+                    if (config.shouldCheckUpdates() && beta == config.betaUpdates)
+                        TrayManager.notify("Lumen " + next + " available",
+                                "Open Settings → Advanced to review the update.");
+                });
+            } catch (Exception ignored) { /* Offline: retry on the next hourly tick. */ }
+            finally { Platform.runLater(() -> checkingUpdates = false); }
         });
     }
 

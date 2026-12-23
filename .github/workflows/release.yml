@@ -32,6 +32,7 @@ jobs:
           & ./dist/Lumen/runtime/bin/java.exe -cp 'target/file-check;dist/Lumen/app/*' dev.lumen.core.FileSearchSmoke
           if ($LASTEXITCODE) { throw 'File watcher test failed' }
           ./scripts/test-install.ps1 -ZipPath "dist/lumen-$v-windows-x64.zip"
+          if ($v.Contains("-beta.")) { ./scripts/test-beta-update.ps1 -Image dist/Lumen }
           ./scripts/test-msi.ps1 -Image dist/Lumen
           ./scripts/test-updates.ps1 -Image dist/Lumen -Installer "dist/lumen-$v-windows-x64.msi"
       - uses: actions/upload-artifact@v4
@@ -86,6 +87,7 @@ jobs:
             if ((Get-AuthenticodeSignature -FilePath $file).Status -ne 'Valid') { throw "Invalid signature on $file" }
           }
           ./scripts/test-install.ps1 -ZipPath "dist/lumen-$v-windows-x64.zip"
+          if ($v.Contains("-beta.")) { ./scripts/test-beta-update.ps1 -Image dist/Lumen }
           ./scripts/test-msi.ps1 -Image dist/Lumen
       - name: Sign update metadata and check matching key
         shell: pwsh
